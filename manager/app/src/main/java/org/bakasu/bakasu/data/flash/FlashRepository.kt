@@ -33,6 +33,7 @@ class FlashRepository(
     private val applicationScope: CoroutineScope,
     private val moduleFileRepository: ModuleFileRepository,
     private val ksuCliRepository: KsuCliRepository,
+    private val actionsUpdates: org.bakasu.bakasu.data.module.actions.ActionsUpdates,
 ) {
     private val workerState = HorizonKernelState()
     private val mutableSession = MutableStateFlow(KernelFlashSession())
@@ -132,13 +133,25 @@ class FlashRepository(
                         onStderr,
                     )
 
-                    is FlashOperation.Module -> ksuCliRepository.flashModule(
-                        application,
-                        operation.uri.toUri(),
-                        onFinish,
-                        onStdout,
-                        onStderr,
-                    )
+                    is FlashOperation.Module -> {
+                        val uri = operation.uri.toUri()
+                        actionsUpdates.verifyForFlash(uri) { ksuCliRepository.listModules() }
+                        val moduleId = runCatching { moduleFileRepository.extractModuleId(operation.uri) }.getOrNull()
+                        ksuCliRepository.flashModule(
+                            application,
+                            uri,
+                            { showReboot, code ->
+                                if (code == 0) {
+                                    runCatching { actionsUpdates.recordFlash(uri, moduleId) }.onFailure {
+                                        onStderr("CI build tracking could not be saved; installation itself succeeded")
+                                    }
+                                }
+                                onFinish(showReboot, code)
+                            },
+                            onStdout,
+                            onStderr,
+                        )
+                    }
 
                     FlashOperation.Restore -> ksuCliRepository.restoreBoot(
                         onFinish,

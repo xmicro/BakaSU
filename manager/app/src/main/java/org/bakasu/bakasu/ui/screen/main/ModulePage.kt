@@ -122,6 +122,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bakasu.bakasu.R
+import org.bakasu.bakasu.data.module.actions.ActionsUpdates
 import org.bakasu.bakasu.data.settings.SettingsPlatformRepository
 import org.bakasu.bakasu.domain.model.DocumentFormat
 import org.bakasu.bakasu.domain.model.DocumentPolicy
@@ -135,6 +136,7 @@ import org.bakasu.bakasu.domain.usecase.IsModuleUriAccessibleUseCase
 import org.bakasu.bakasu.domain.usecase.ObserveDownloadUseCase
 import org.bakasu.bakasu.domain.usecase.PeekOneshotScriptUseCase
 import org.bakasu.bakasu.domain.usecase.TakeModuleUriPermissionUseCase
+import org.bakasu.bakasu.ui.component.ActionsSourceDialog
 import org.bakasu.bakasu.ui.component.ConfirmResult
 import org.bakasu.bakasu.ui.component.InstallConfirmationDialog
 import org.bakasu.bakasu.ui.component.SearchAppBar
@@ -606,6 +608,7 @@ private fun ModuleList(
     val shortcut = koinInject<Shortcut>()
     val settings = koinInject<SettingsPlatformRepository>()
     var showMetaModuleWarning by rememberSaveable { mutableStateOf(true) }
+    val actionsUpdates = koinInject<ActionsUpdates>()
     val enqueueDownload = koinInject<EnqueueDownloadUseCase>()
     val observeDownload = koinInject<ObserveDownloadUseCase>()
     val permissionRequestInterface = LocalPermissionRequestInterface.current
@@ -794,6 +797,42 @@ private fun ModuleList(
             }
         }
 
+        val artifact = module.moduleUpdate?.actionsArtifact
+        if (artifact != null) {
+            if (module.remove || module.update || actionsUpdates.source(module.id) != artifact.source) {
+                showToast("Update source or module state changed; refresh")
+                return
+            }
+            val prepared = try {
+                loadingDialog.withLoading { actionsUpdates.prepare(module, artifact) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showToast(e.message ?: "GitHub Actions download failed")
+                return
+            }
+            if (prepared.code < module.versionCode) {
+                showToast("CI build has lower versionCode (${prepared.code} < ${module.versionCode}); not installed")
+                return
+            }
+            val content = buildString {
+                append("GitHub Actions: ${artifact.source.repo} / ${artifact.name}\n")
+                append("Build #${artifact.run}, attempt ${artifact.attempt} (${artifact.event})\n")
+                append("${module.version} (${module.versionCode}) → ${prepared.version} (${prepared.code})")
+                if (prepared.code == module.versionCode) append("\nSame module versionCode; installing the selected CI build.")
+                if (artifact.digest.isBlank()) append("\nGitHub did not provide an artifact digest.")
+            }
+            if (confirmDialog.awaitConfirm(changelogText, content = content, confirm = updateText) != ConfirmResult.Confirmed) return
+            val current = viewModel.uiState.value.moduleList.firstOrNull { it.id == module.id }
+            if (current == null || current.remove || current.update || current.versionCode != module.versionCode ||
+                current.moduleUpdate?.actionsArtifact != artifact || actionsUpdates.source(module.id) != artifact.source) {
+                showToast("Update or module state changed; refresh")
+                return
+            }
+            withContext(Dispatchers.Main) { onUpdateModule(prepared.uri) }
+            return
+        }
+        // The legacy/registry verification and downloader remain unchanged.
         val verification = loadingDialog.withLoading { viewModel.resolveUpdate(module) }
         if (verification == ModuleUpdateVerification.Rejected) {
             showToast(context.getString(R.string.repo_update_unverifiable))
@@ -1233,6 +1272,13 @@ fun ModuleItem(
     val scope = rememberCoroutineScope()
     var isEnabled by remember(module.dirId) { mutableStateOf(module.enabled) }
     var isChangingEnabled by remember(module.dirId) { mutableStateOf(false) }
+    val actionsUpdates = koinInject<ActionsUpdates>()
+    var showUpdateSource by remember(module.id) { mutableStateOf(false) }
+    if (showUpdateSource) {
+        ActionsSourceDialog(module.id, actionsUpdates, onDismiss = { showUpdateSource = false }, onSaved = {
+            viewModel.dispatch(ModuleUiAction.Refresh(manual = true))
+        })
+    }
 
     LaunchedEffect(module.enabled) {
         isEnabled = module.enabled
@@ -1430,6 +1476,12 @@ fun ModuleItem(
                     label = sizeStr ?: "0 KB",
                     containerColor = MaterialTheme.colorScheme.secondaryContainer,
                 )
+                IconButton(onClick = { showUpdateSource = true }) {
+                    Icon(Icons.TwoTone.MoreVert, contentDescription = "Module update source")
+                }
+            }
+            module.actionsUpdateError?.let { error ->
+                Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
 
             Spacer(modifier = Modifier.height(16.dp))
