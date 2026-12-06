@@ -20,6 +20,7 @@
     <string name="actions_discovery_error">Discovery failed</string>
     <string name="actions_config_error">Invalid configuration</string>
     <string name="actions_source_read_error">Unable to read module update source</string>
+    <string name="actions_source_recovery">Saved update source could not be read. Choose a replacement and save to reset it.</string>
     <string name="actions_save">Save</string>
     <string name="actions_workflow_short">workflow</string>
     <string name="actions_artifact_short">artifact</string>

@@ -23,7 +23,7 @@ internal class RunInvestigations(private val limit: Int = ACTIONS_INVESTIGATIONS
     }
 }
 internal class IncompleteActionsSearch(message: String) : IllegalStateException(message)
-internal fun newerRun(run: Long, attempt: Int, old: BuildOrder) = run > old.run || (run == old.run && attempt > old.attempt)
+internal fun newerRun(run: Long, attempt: Int, oldRun: Long, oldAttempt: Int) = run > oldRun || (run == oldRun && attempt > oldAttempt)
 private val nextRelation = Regex(";\\s*rel\\s*=\\s*\"next\"")
 internal fun hasNextPage(link: String?) = link.orEmpty().split(',').any(nextRelation::containsMatchIn)
 internal fun exactArtifactName(pattern: String) = pattern.takeUnless { '*' in it || '?' in it }

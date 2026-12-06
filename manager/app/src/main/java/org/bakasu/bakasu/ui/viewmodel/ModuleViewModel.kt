@@ -1,5 +1,6 @@
 package org.bakasu.bakasu.ui.viewmodel
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.text.Collator
@@ -131,6 +132,7 @@ class ModuleViewModel(
     val uiState: StateFlow<ModuleUiState> = state
     suspend fun actionsSource(id: String): Result<org.bakasu.bakasu.domain.model.ActionsSource> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { actionsUpdates.source(id) } }
     suspend fun prepareActions(module: InstalledModule, artifact: ActionsArtifact) = actionsUpdates.prepare(module, artifact)
+    fun releasePreparedActions(uri: Uri) = actionsUpdates.releasePrepared(uri)
     suspend fun selectActionsBuild(module: InstalledModule, selection: ActionsUpdates.BuildSelection) = actionsUpdates.selectBuild(module, selection)
 
     suspend fun resolveUpdate(module: InstalledModule): ModuleUpdateVerification {

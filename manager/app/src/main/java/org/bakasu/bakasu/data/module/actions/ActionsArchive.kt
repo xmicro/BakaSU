@@ -48,11 +48,6 @@ internal fun glob(pattern: String, value: String): Boolean {
     return p == pattern.length
 }
 
-internal data class BuildOrder(val run: Long, val attempt: Int, val artifact: Long) {
-    fun newerThan(old: BuildOrder): Boolean = artifact != old.artifact &&
-        (run > old.run || (run == old.run && attempt > old.attempt))
-}
-
 internal data class ModuleProperties(val id: String, val version: String, val code: Int)
 internal fun sha256(file: File): String {
     val md = MessageDigest.getInstance("SHA-256")

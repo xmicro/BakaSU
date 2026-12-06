@@ -24,9 +24,9 @@ class ActionsPolicyTest {
         check(hasNextPage("<https://api.github.com/x?page=2>; rel=\"next\", <https://api.github.com/x?page=5>; rel=\"last\""))
         check(!hasNextPage("<https://api.github.com/x?page=1>; rel=\"prev\""))
         check(!hasNextPage(null))
-        check(newerRun(100, 2, BuildOrder(100, 1, 10)))
-        check(!newerRun(100, 1, BuildOrder(100, 1, 10)))
-        check(!newerRun(99, 8, BuildOrder(100, 1, 10)))
+        check(newerRun(100, 2, 100, 1))
+        check(!newerRun(100, 1, 100, 1))
+        check(!newerRun(99, 8, 100, 1))
         val firstSearch = RunInvestigations()
         for (run in 1L..10L) {
             firstSearch.beforeRequest(run)
@@ -97,11 +97,6 @@ class ActionsPolicyTest {
     }
 
     @Test fun orderingAndWildcardMatching() {
-        check(BuildOrder(101, 1, 20).newerThan(BuildOrder(100, 1, 10)))
-        check(BuildOrder(100, 2, 20).newerThan(BuildOrder(100, 1, 10)))
-        check(!BuildOrder(100, 2, 10).newerThan(BuildOrder(100, 1, 10)))
-        check(!BuildOrder(99, 3, 20).newerThan(BuildOrder(100, 1, 10)))
-        check(!BuildOrder(100, 1, 20).newerThan(BuildOrder(100, 1, 10)))
         check(glob("module-*-?.zip", "module-release-1.zip"))
         check(!glob("module-*.zip", "other.zip"))
         check(glob("a[1].zip", "a[1].zip"))

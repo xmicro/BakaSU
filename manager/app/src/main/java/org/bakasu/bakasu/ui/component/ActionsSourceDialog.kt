@@ -105,7 +105,10 @@ fun ActionsSourceDialog(moduleId: String, updateJson: String, onDismiss: () -> U
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            message = e.message ?: resources.getString(R.string.actions_config_error)
+            // Keep the unreadable preference unchanged until the user explicitly saves a replacement.
+            source = ActionsSource()
+            message = resources.getString(R.string.actions_source_recovery)
+            loaded = true
         }
     }
     AlertDialog(
@@ -114,7 +117,7 @@ fun ActionsSourceDialog(moduleId: String, updateJson: String, onDismiss: () -> U
         text = {
             Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
                 if (!loaded) {
-                    Text(if (message.isBlank()) stringResource(R.string.actions_working) else message)
+                    Text(stringResource(R.string.actions_working))
                 } else {
                     listOf("default" to stringResource(R.string.actions_default), "actions" to stringResource(R.string.actions_mode), "disabled" to stringResource(R.string.actions_disabled)).forEach { (mode, label) ->
                         Row(verticalAlignment = Alignment.CenterVertically) {

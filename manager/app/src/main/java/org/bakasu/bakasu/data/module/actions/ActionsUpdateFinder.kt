@@ -52,6 +52,11 @@ internal class ActionsUpdateFinder(private val api: ActionsMetadataApi) {
     }
     private suspend fun json(u: HttpUrl, beforeRequest: (() -> Unit)? = null) = JSONObject(api.response(u, beforeRequest = beforeRequest).value)
 
+    private suspend fun refreshWorkflowId(workflowUrl: HttpUrl): Long {
+        api.invalidate(workflowUrl)
+        return JSONObject(api.response(workflowUrl, force = true).value).getLong("id")
+    }
+
     private suspend fun ref(s: ActionsSource, path: List<String>, name: String, tagLookup: Boolean = false): ActionsResponse {
         require(name.isNotEmpty() && name.split('/').none { it == "." || it == ".." }) { "Invalid Git reference" }
         return api.response(
@@ -140,8 +145,7 @@ internal class ActionsUpdateFinder(private val api: ActionsMetadataApi) {
             page(recentRunsUrl(s, workflowId), 1, "workflow_runs")
         } catch (e: HttpError) {
             if (e.code != 404 || !cachedWorkflow) throw e
-            api.invalidate(workflowUrl)
-            workflowId = JSONObject(api.response(workflowUrl, force = true).value).getLong("id")
+            workflowId = refreshWorkflowId(workflowUrl)
             page(recentRunsUrl(s, workflowId), 1, "workflow_runs")
         }
         return workflowId to batch.items
@@ -180,8 +184,7 @@ internal class ActionsUpdateFinder(private val api: ActionsMetadataApi) {
         if (cachedWorkflow && runWorkflowId > 0 && runWorkflowId != workflowId && run.optLong("id") == id &&
             eligible(s, run, repositoryId, runWorkflowId)
         ) {
-            api.invalidate(workflowUrl)
-            workflowId = JSONObject(api.response(workflowUrl, force = true).value).getLong("id")
+            workflowId = refreshWorkflowId(workflowUrl)
         }
         require(run.optLong("id") == id && eligible(s, run, repositoryId, workflowId)) { "Run does not match the configured workflow, branch or events, or was not successful" }
         val matches = artifactList(s, id, run.optInt("run_attempt", 1)).filter { activeArtifact(it) && glob(s.artifact, it.getString("name")) }
@@ -218,20 +221,16 @@ internal class ActionsUpdateFinder(private val api: ActionsMetadataApi) {
                     page(runsUrl, n, "workflow_runs")
                 } catch (e: HttpError) {
                     if (e.code != 404 || recovered || !cachedWorkflow) throw e
-                    api.invalidate(workflowUrl)
-                    workflowId = JSONObject(api.response(workflowUrl, force = true).value).getLong("id")
+                    workflowId = refreshWorkflowId(workflowUrl)
                     recovered = true
                     restart = true
                     break
                 }
-                for (run in batch.items.sortedByDescending { it.getLong("run_number") }) {
+                for (run in batch.items.filter { eligible(s, it, repositoryId, workflowId) }.sortedByDescending { it.getLong("run_number") }) {
                     val number = run.getLong("run_number")
                     val attempt = run.optInt("run_attempt", 1)
                     val runId = run.getLong("id")
-                    if (previous != null && !newerRun(number, attempt, BuildOrder(previous.run, previous.attempt, previous.id))) continue
-                    if (!locallyEligible(s, run)) continue
-                    val runRepoId = run.optJSONObject("head_repository")?.optLong("id") ?: 0L
-                    if (runRepoId != 0L && runRepoId != repositoryId) continue
+                    if (previous != null && !newerRun(number, attempt, previous.run, previous.attempt)) continue
                     val charge = { budget.beforeRequest(runId) }
                     eligibleRun = true
                     val named = artifactList(s, runId, attempt, beforeRequest = charge).filter { glob(s.artifact, it.getString("name")) }
@@ -278,6 +277,7 @@ internal fun parseRunId(s: ActionsSource, input: String): Long {
         ) {
             "Enter a run ID or GitHub Actions run URL for the configured repository"
         }
+        require(parts.getOrNull(5) != "attempts") { "Attempt-specific URLs are not supported; use the run URL to select its latest attempt" }
         parts[4].takeIf { it.matches(Regex("[0-9]+")) }?.toLongOrNull()
     }
     return requireNotNull(id?.takeIf { it > 0 }) { "Invalid GitHub Actions run ID" }

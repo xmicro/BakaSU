@@ -1,5 +1,7 @@
 package org.bakasu.bakasu.data.module.actions
 
+import java.net.SocketTimeoutException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 
@@ -78,6 +80,63 @@ class ArtifactDownloadAttemptTest {
             check(error?.message == "GitHub download failed (${artifactDownloadReason(prior)}); nightly.link download failed (HTTP 404)")
             check(checkNotNull(error).suppressedExceptions.contains(prior))
         }
+    }
+
+    @Test
+    fun networkFailurePreservesPriorFailureWithoutExposingUrl() = runBlocking {
+        for (retry in listOf(false, true)) {
+            val attempt = ArtifactDownloadAttempt()
+            val prior = HttpError(403, "GitHub")
+            var downloads = 0
+            val error = runCatching {
+                attempt.run<Unit>(
+                    download = {
+                        attempt.githubFailure = prior
+                        attempt.usedNightly = true
+                        if (++downloads == 1 && retry) throw HttpError(404, "nightly.link")
+                        throw SocketTimeoutException("https://example.com/?signature=secret")
+                    },
+                    revalidate = { true },
+                    beforeRetry = {},
+                )
+            }.exceptionOrNull()
+            check(downloads == if (retry) 2 else 1)
+            check(error?.message == "GitHub download failed (HTTP 403); nightly.link download failed (connection or read timed out)")
+            check(checkNotNull(error).suppressedExceptions.contains(prior))
+        }
+    }
+
+    @Test
+    fun cancellationIsNotConvertedToDownloadFailure() = runBlocking {
+        val attempt = ArtifactDownloadAttempt()
+        val error = runCatching {
+            attempt.run<Unit>(
+                download = {
+                    attempt.githubFailure = HttpError(403, "GitHub")
+                    attempt.usedNightly = true
+                    throw CancellationException("Canceled")
+                },
+                revalidate = { error("Unexpected revalidation") },
+                beforeRetry = { error("Unexpected retry") },
+            )
+        }.exceptionOrNull()
+        check(error is CancellationException)
+    }
+
+    @Test
+    fun revalidationNetworkFailurePreservesOriginalFailure() = runBlocking {
+        val attempt = ArtifactDownloadAttempt()
+        val error = runCatching {
+            attempt.run<Unit>(
+                download = {
+                    attempt.usedNightly = true
+                    throw HttpError(404, "nightly.link")
+                },
+                revalidate = { throw IllegalStateException("Metadata request failed", SocketTimeoutException()) },
+                beforeRetry = { error("Unexpected retry") },
+            )
+        }.exceptionOrNull()
+        check(error?.message == "nightly.link download failed (HTTP 404); GitHub artifact revalidation failed (connection or read timed out)")
     }
 
     @Test

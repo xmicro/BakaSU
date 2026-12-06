@@ -111,6 +111,29 @@ class ActionsFinderTest {
         check(update.id == 52L && update.run == 600L && update.attempt == 2 && update.createdAt == time)
     }
 
+    @Test fun automaticSelectionRejectsInvalidRunIdentity() = runBlocking {
+        val missingRepoId = run(705).apply { getJSONObject("head_repository").remove("id") }
+        val api = FakeApi { u ->
+            common(u) ?: when (u.pathSegments.drop(3)) {
+                listOf("actions", "workflows", "7", "runs") -> ok(
+                    runs(
+                        missingRepoId,
+                        run(704).put("workflow_id", 8),
+                        run(703).put("id", 0),
+                        run(702, attempt = 0),
+                        run(701).put("run_number", 0),
+                        run(600),
+                    ),
+                )
+
+                listOf("actions", "runs", "6000", "artifacts") -> ok(artifacts(52))
+                else -> error("Unexpected request $u")
+            }
+        }
+        check(ActionsUpdateFinder(api).newest(module, source, null)?.id == 52L)
+        check(api.requests.count { it.pathSegments.last() == "artifacts" } == 1)
+    }
+
     @Test fun cachedInvestigationsAllowProgressAcrossRefreshes() = runBlocking {
         val api = FakeApi { u ->
             common(u) ?: when {
@@ -193,10 +216,14 @@ class ActionsFinderTest {
         check(finder.select(source, null, "4000").run == 400L)
         val before = api.requests.size
         val base = "https://github.com/example/modules/actions/runs/4000"
-        for (suffix in listOf("", "/job/12345", "/attempts/2", "/job/12345?foo=bar", "/attempts/2/")) {
+        for (suffix in listOf("", "/job/12345", "/job/12345?foo=bar")) {
             check(finder.select(source, null, base + suffix).id == 52L)
         }
         check(api.requests.size == before)
+        for (suffix in listOf("/attempts/2", "/attempts/2/")) {
+            val failure = runCatching { finder.select(source, null, base + suffix) }.exceptionOrNull()
+            check(failure?.message?.startsWith("Attempt-specific URLs are not supported") == true)
+        }
         for (bad in listOf(
             "0", "-4", "https://github.com/other/modules/actions/runs/4000",
             "https://evil.example/example/modules/actions/runs/4000", "$base/job/nope", "$base/attempts/0",

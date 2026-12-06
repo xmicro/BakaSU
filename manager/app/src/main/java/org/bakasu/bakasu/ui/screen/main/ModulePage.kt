@@ -874,40 +874,48 @@ private fun ModuleList(
                 }
                 return
             }
-            // Escape remote text; only the explicitly constructed GitHub run URL is a link.
-            fun md(value: String) = value.replace(Regex("[\\r\\n]+"), " ").map { ch ->
-                if (ch in "\\`*_{}[]()#+-.!<>|") "\\$ch" else ch.toString()
-            }.joinToString("")
-            val content = buildString {
-                append("GitHub Actions: ${md(artifact.source.repo)} / ${md(artifact.name)}\n\n")
-                append(context.getString(R.string.actions_build, artifact.run, artifact.attempt, md(artifact.event))).append("\n\n")
-                if (artifact.title.isNotBlank()) append("${md(artifact.title)}\n\n")
-                append(context.getString(R.string.actions_commit, "`${artifact.sha.take(12)}`")).append("\n\n")
-                if (artifact.createdAt.isNotBlank()) append(context.getString(R.string.actions_run_created, md(artifact.createdAt))).append("\n\n")
-                append("[${md(context.getString(R.string.actions_run_link))}](https://github.com/${artifact.source.repo}/actions/runs/${artifact.runId})\n\n")
-                append("${md(module.version)} (${module.versionCode}) → ${md(prepared.version)} (${prepared.code})\n\n")
-                if (prepared.code == module.versionCode) append(context.getString(R.string.actions_same_code)).append("\n\n")
-                append(context.getString(R.string.actions_origin, md(prepared.origin))).append("\n\n")
-                if (artifact.digest.isNotBlank()) {
-                    append(context.getString(R.string.actions_digest_verified))
-                } else if (prepared.origin == "nightly.link") {
-                    append("**").append(context.getString(R.string.actions_digest_third_party)).append("**")
-                } else {
-                    append(context.getString(R.string.actions_digest_missing))
+            var handedOff = false
+            try {
+                // Escape remote text; only the explicitly constructed GitHub run URL is a link.
+                fun md(value: String) = value.replace(Regex("[\\r\\n]+"), " ").map { ch ->
+                    if (ch in "\\`*_{}[]()#+-.!<>|") "\\$ch" else ch.toString()
+                }.joinToString("")
+                val content = buildString {
+                    append("GitHub Actions: ${md(artifact.source.repo)} / ${md(artifact.name)}\n\n")
+                    append(context.getString(R.string.actions_build, artifact.run, artifact.attempt, md(artifact.event))).append("\n\n")
+                    if (artifact.title.isNotBlank()) append("${md(artifact.title)}\n\n")
+                    append(context.getString(R.string.actions_commit, "`${artifact.sha.take(12)}`")).append("\n\n")
+                    if (artifact.createdAt.isNotBlank()) append(context.getString(R.string.actions_run_created, md(artifact.createdAt))).append("\n\n")
+                    append("[${md(context.getString(R.string.actions_run_link))}](https://github.com/${artifact.source.repo}/actions/runs/${artifact.runId})\n\n")
+                    append("${md(module.version)} (${module.versionCode}) → ${md(prepared.version)} (${prepared.code})\n\n")
+                    if (prepared.code == module.versionCode) append(context.getString(R.string.actions_same_code)).append("\n\n")
+                    append(context.getString(R.string.actions_origin, md(prepared.origin))).append("\n\n")
+                    if (artifact.digest.isNotBlank()) {
+                        append(context.getString(R.string.actions_digest_verified))
+                    } else if (prepared.origin == "nightly.link") {
+                        append("**").append(context.getString(R.string.actions_digest_third_party)).append("**")
+                    } else {
+                        append(context.getString(R.string.actions_digest_missing))
+                    }
                 }
+                if (confirmDialog.awaitConfirm(changelogText, content = content, markdown = true, confirm = updateText) != ConfirmResult.Confirmed) return
+                val confirmedSource = viewModel.actionsSource(module.id)
+                val current = viewModel.uiState.value.moduleList.firstOrNull { it.id == module.id }
+                if (current == null || current.remove || current.update || current.versionCode != module.versionCode ||
+                    current.version != module.version || current.dirId != module.dirId ||
+                    (manualSelection == null && current.moduleUpdate != module.moduleUpdate) ||
+                    confirmedSource.getOrNull() != artifact.source
+                ) {
+                    showToast(context.getString(if (confirmedSource.isFailure) R.string.actions_source_read_error else R.string.actions_state_changed))
+                    return
+                }
+                withContext(Dispatchers.Main) {
+                    onUpdateModule(prepared.uri)
+                    handedOff = true
+                }
+            } finally {
+                if (!handedOff) viewModel.releasePreparedActions(prepared.uri)
             }
-            if (confirmDialog.awaitConfirm(changelogText, content = content, markdown = true, confirm = updateText) != ConfirmResult.Confirmed) return
-            val confirmedSource = viewModel.actionsSource(module.id)
-            val current = viewModel.uiState.value.moduleList.firstOrNull { it.id == module.id }
-            if (current == null || current.remove || current.update || current.versionCode != module.versionCode ||
-                current.version != module.version || current.dirId != module.dirId ||
-                (manualSelection == null && current.moduleUpdate != module.moduleUpdate) ||
-                confirmedSource.getOrNull() != artifact.source
-            ) {
-                showToast(context.getString(if (confirmedSource.isFailure) R.string.actions_source_read_error else R.string.actions_state_changed))
-                return
-            }
-            withContext(Dispatchers.Main) { onUpdateModule(prepared.uri) }
             return
         }
         // The legacy/registry verification and downloader remain unchanged.
@@ -1017,15 +1025,20 @@ private fun ModuleList(
     }
 
     fun openBuildSelector(module: InstalledModule) {
-        if (actionsBusy) return
+        if (actionsBusy) {
+            Toast.makeText(context, R.string.actions_state_changed, Toast.LENGTH_SHORT).show()
+            return
+        }
         scope.launch {
             val source = viewModel.actionsSource(module.id).getOrElse {
                 Toast.makeText(context, R.string.actions_source_read_error, Toast.LENGTH_SHORT).show()
                 return@launch
             }
-            val current = viewModel.uiState.value.moduleList.firstOrNull { it.id == module.id } ?: return@launch
-            if (!actionsBusy && !current.remove && !current.update && source.mode == "actions") {
+            val current = viewModel.uiState.value.moduleList.firstOrNull { it.id == module.id }
+            if (!actionsBusy && current != null && !current.remove && !current.update && source.mode == "actions") {
                 buildSelector = current to source
+            } else {
+                Toast.makeText(context, R.string.actions_state_changed, Toast.LENGTH_SHORT).show()
             }
         }
     }

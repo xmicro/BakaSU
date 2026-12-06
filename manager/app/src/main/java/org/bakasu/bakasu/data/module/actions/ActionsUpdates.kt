@@ -30,11 +30,16 @@ class ActionsUpdates(app: Application, httpClient: OkHttpClient) {
     suspend fun setToken(value: String) = api.setToken(value)
     suspend fun refreshCache() = api.refreshCache()
 
-    fun source(id: String): ActionsSource = prefs.getString("source:$id", null)?.let { ActionsSource.read(JSONObject(it)) } ?: ActionsSource()
+    fun source(id: String): ActionsSource = prefs.getString("source:$id", null)?.let { ActionsSource.read(JSONObject(it)).also { source -> source.validate() } } ?: ActionsSource()
     suspend fun saveSource(id: String, source: ActionsSource) = withContext(Dispatchers.IO) {
         source.validate()
         val edit = prefs.edit().putString("source:$id", source.json().toString())
-        if (!source.sameStream(this@ActionsUpdates.source(id))) edit.remove("installed:$id")
+        val previous = try {
+            this@ActionsUpdates.source(id)
+        } catch (_: Exception) {
+            null
+        }
+        if (previous == null || !source.sameStream(previous)) edit.remove("installed:$id")
         check(edit.commit()) { "Unable to save update source" }
     }
 
@@ -89,6 +94,7 @@ class ActionsUpdates(app: Application, httpClient: OkHttpClient) {
 
     data class Prepared(val uri: Uri, val version: String, val code: Int, val origin: String)
     suspend fun prepare(module: InstalledModule, artifact: ActionsArtifact): Prepared = withContext(Dispatchers.IO) { store.prepare(module, artifact) }
+    fun releasePrepared(uri: Uri) = store.releasePrepared(uri)
     fun verifyForFlash(uri: Uri, listModules: () -> String) = store.verifyForFlash(uri, listModules)
     fun recordFlash(uri: Uri, moduleId: String?) = store.recordFlash(uri, moduleId)
 }

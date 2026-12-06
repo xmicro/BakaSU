@@ -24,6 +24,7 @@ internal class ActionsArtifactStore(
 ) {
     private val work get() = File(app.filesDir, "actions-module-downloads")
     private val downloadGate = Mutex()
+    private val preparedCache by lazy { PreparedArtifactCache(work) }
     private var cleanedTemporary = false
 
     private data class Download(val origin: String, val hash: String)
@@ -111,7 +112,7 @@ internal class ActionsArtifactStore(
     }
 
     private fun stem(id: String, a: ActionsArtifact) = "$id-${a.id}"
-    private fun metadata(file: File) = File(work, file.nameWithoutExtension + ".json")
+    private fun metadata(file: File) = preparedCache.metadata(file)
     private fun readMetadata(file: File): JSONObject? = runCatching { JSONObject(metadata(file).readText()) }.getOrNull()
     private fun cleanupTemporary() {
         if (!cleanedTemporary) {
@@ -127,18 +128,12 @@ internal class ActionsArtifactStore(
         val session = api.session()
         check(work.isDirectory || work.mkdirs()) { "Cannot create module download directory" }
         cleanupTemporary()
-        // Expire ZIP/metadata pairs before reuse, not only after a cache miss.
-        val cutoff = System.currentTimeMillis() - 2 * 86400_000L
-        work.listFiles()?.filter { it.isFile && it.extension == "zip" && it.lastModified() < cutoff }
-            ?.forEach { if (it.delete()) metadata(it).delete() }
-        work.listFiles()?.filter {
-            it.isFile && it.extension == "json" && it.lastModified() < cutoff &&
-                !File(work, it.nameWithoutExtension + ".zip").exists()
-        }?.forEach { it.delete() }
+        preparedCache.cleanupExpired()
+        preparedCache.trim()
         // Immutable staging filenames bind an already-confirmed URI to its exact bytes.
         val prefix = stem(id, a) + "-"
         val cached = work.listFiles()?.firstNotNullOfOrNull { file ->
-            if (!file.isFile || file.extension != "zip" || !file.name.startsWith(prefix)) return@firstNotNullOfOrNull null
+            if (!file.isFile || file.extension != "zip" || !file.name.startsWith(prefix) || !preparedCache.isReusable(file)) return@firstNotNullOfOrNull null
             val saved = readMetadata(file) ?: return@firstNotNullOfOrNull null
             val origin = saved.optString("origin")
             if (origin !in setOf("GitHub", "nightly.link") || runCatching { ActionsArtifact.read(saved.getJSONObject("artifact")) }.getOrNull() != a) return@firstNotNullOfOrNull null
@@ -146,15 +141,15 @@ internal class ActionsArtifactStore(
             if (saved.optString("hash") != sha256(file)) return@firstNotNullOfOrNull null
             val props = runCatching { ActionsArchive.inspect(file) }.getOrNull() ?: return@firstNotNullOfOrNull null
             if (props.id != id || props.code != saved.optInt("code", -1) || props.version != saved.optString("version")) return@firstNotNullOfOrNull null
-            val now = System.currentTimeMillis()
-            file.setLastModified(now)
-            metadata(file).setLastModified(now)
             ActionsUpdates.Prepared(Uri.fromFile(file), props.version, props.code, origin)
         }
         if (cached != null) {
             session.ensureCurrent()
             check(source(id) == a.source) { "Update source changed; refresh" }
-            return@withLock requireVersion(module, cached)
+            val prepared = requireVersion(module, cached)
+            preparedCache.protect(checkNotNull(localFile(prepared.uri)))
+            preparedCache.trim()
+            return@withLock prepared
         }
         val temp = File(work, "tmp-${UUID.randomUUID()}").apply { check(mkdir()) { "Cannot create temporary download directory" } }
         try {
@@ -186,6 +181,8 @@ internal class ActionsArtifactStore(
             val metaTemp = File(temp, "selected.json").apply { writeText(meta.toString()) }
             moveReplacing(selected.file, file)
             moveReplacing(metaTemp, metadata(file))
+            preparedCache.protect(file)
+            preparedCache.trim()
             Log.d("ActionsUpdate", "Prepared artifact ${a.id} for $id")
             prepared.copy(uri = Uri.fromFile(file))
         } finally {
@@ -210,9 +207,19 @@ internal class ActionsArtifactStore(
     private fun requiredMetadata(file: File): JSONObject = readMetadata(file)
         ?: error("Prepared CI update is missing or damaged; refresh and download it again")
 
+    // Cache cleanup must never change the outcome of confirmation or installation.
+    fun releasePrepared(uri: Uri) {
+        try {
+            localFile(uri)?.let(preparedCache::release)
+        } catch (_: Exception) {
+            Log.w("ActionsUpdate", "Unable to release prepared artifact")
+        }
+    }
+
     // Called immediately before flashing, including restored navigation state.
     fun verifyForFlash(uri: Uri, listModules: () -> String) {
         val file = localFile(uri) ?: return
+        preparedCache.protect(file)
         val meta = requiredMetadata(file)
         val a = ActionsArtifact.read(meta.getJSONObject("artifact"))
         val id = meta.getString("id")
