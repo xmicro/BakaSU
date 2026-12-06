@@ -41,7 +41,14 @@ internal class ActionsArtifactStore(
                     if (response.code in setOf(301, 302, 303, 307, 308)) {
                         target.resolve(response.header("Location") ?: error("Missing redirect")) ?: error("Invalid redirect")
                     } else {
-                        if (!response.isSuccessful) throw HttpError(response.code, if (target.host == "api.github.com") "GitHub artifact download" else "Artifact download")
+                        if (!response.isSuccessful) {
+                            val operation = when (target.host) {
+                                "api.github.com" -> "GitHub artifact download"
+                                "nightly.link" -> "nightly.link artifact download"
+                                else -> "Artifact download"
+                            }
+                            throw HttpError(response.code, operation)
+                        }
                         val body = response.body ?: error("Empty artifact")
                         if (body.contentLength() > MAX_ARCHIVE) throw IllegalStateException("Artifact too large")
                         try {
@@ -59,10 +66,13 @@ internal class ActionsArtifactStore(
             }
             error("Too many redirects")
         }
+        var usedNightly = false
         suspend fun downloadOnce(): String {
+            usedNightly = false
             val fallback = a.publicRepo && a.source.fallback
             if (session.credential == null) {
                 check(fallback) { "Artifact download requires GitHub authentication or enabled public nightly.link fallback" }
+                usedNightly = true
                 fetch(nightly, false)
                 return "nightly.link"
             }
@@ -75,6 +85,7 @@ internal class ActionsArtifactStore(
                 if (!fallback) throw e
             }
             destination.delete()
+            usedNightly = true
             fetch(nightly, false)
             return "nightly.link"
         }
@@ -101,7 +112,17 @@ internal class ActionsArtifactStore(
             try {
                 downloadOnce()
             } catch (again: HttpError) {
-                if (again.code == 404 || again.code == 410) throw unavailable(again)
+                if (again.code == 404 || again.code == 410) {
+                    if (usedNightly && session.credential == null) {
+                        val msg = "Anonymous download via nightly.link is unavailable for this repository; add a GitHub token in Settings to download directly"
+                        throw IllegalStateException(msg, again)
+                    }
+                    if (usedNightly) {
+                        val msg = "Artifact exists on GitHub, but neither the configured GitHub token nor nightly.link could download it; check token permissions in Settings"
+                        throw IllegalStateException(msg, again)
+                    }
+                    throw unavailable(again)
+                }
                 throw again
             }
         }
