@@ -128,11 +128,9 @@ class ModuleViewModel(
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, ModuleUiState())
     val uiState: StateFlow<ModuleUiState> = state
-    suspend fun actionsSource(id: String): Result<org.bakasu.bakasu.domain.model.ActionsSource> =
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { actionsUpdates.source(id) } }
+    suspend fun actionsSource(id: String): Result<org.bakasu.bakasu.domain.model.ActionsSource> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { actionsUpdates.source(id) } }
     suspend fun prepareActions(module: InstalledModule, artifact: ActionsArtifact) = actionsUpdates.prepare(module, artifact)
     suspend fun selectActionsBuild(module: InstalledModule, selection: ActionsUpdates.BuildSelection) = actionsUpdates.selectBuild(module, selection)
-
 
     suspend fun resolveUpdate(module: InstalledModule): ModuleUpdateVerification {
         val update = module.moduleUpdate ?: return ModuleUpdateVerification.Rejected

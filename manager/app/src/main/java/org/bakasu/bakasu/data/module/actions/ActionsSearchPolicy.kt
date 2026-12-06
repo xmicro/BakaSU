@@ -14,27 +14,30 @@ internal class RunInvestigations(private val limit: Int = ACTIONS_INVESTIGATIONS
     private val investigated = mutableSetOf<Long>()
     fun beforeRequest(runId: Long) {
         if (runId in investigated) return
-        if (investigated.size >= limit) throw IncompleteActionsSearch(
-            "Search incomplete: $limit runs investigated; refresh to continue using cached results"
-        )
+        if (investigated.size >= limit) {
+            throw IncompleteActionsSearch(
+                "Search incomplete: $limit runs investigated; refresh to continue using cached results",
+            )
+        }
         investigated += runId
     }
 }
 internal class IncompleteActionsSearch(message: String) : IllegalStateException(message)
-internal fun newerRun(run: Long, attempt: Int, old: BuildOrder) =
-    run > old.run || (run == old.run && attempt > old.attempt)
+internal fun newerRun(run: Long, attempt: Int, old: BuildOrder) = run > old.run || (run == old.run && attempt > old.attempt)
 private val nextRelation = Regex(";\\s*rel\\s*=\\s*\"next\"")
 internal fun hasNextPage(link: String?) = link.orEmpty().split(',').any(nextRelation::containsMatchIn)
 internal fun exactArtifactName(pattern: String) = pattern.takeUnless { '*' in it || '?' in it }
-internal fun freshResponse(now: Long, time: Long, ttl: Long, refreshBefore: Long = 0L) =
-    time >= refreshBefore && now >= time && now - time < ttl
+internal fun freshResponse(now: Long, time: Long, ttl: Long, refreshBefore: Long = 0L) = time >= refreshBefore && now >= time && now - time < ttl
 
 internal enum class RateKind { PRIMARY, SECONDARY }
 internal fun rateKind(code: Int, remaining: String?, retryAfter: String?, message: String): RateKind? {
     if (code != 403 && code != 429) return null
     if (remaining == "0") return RateKind.PRIMARY
     if (code == 429 || retryAfter != null || message.contains("secondary rate limit", true) ||
-        message.contains("abuse detection", true)) return RateKind.SECONDARY
+        message.contains("abuse detection", true)
+    ) {
+        return RateKind.SECONDARY
+    }
     return null
 }
 internal fun rateDelay(kind: RateKind, now: Long, retryAfter: String?, reset: String?, backoff: Long): Long {

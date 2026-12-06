@@ -36,14 +36,17 @@ internal fun url(repo: String, vararg path: String): HttpUrl = "https://api.gith
     }.build()
 
 internal class RateLimited(message: String) : IllegalStateException(message)
-internal class HttpError(val code: Int, operation: String) : IllegalStateException(when (code) {
-        401 -> "$operation: authentication failed; check GitHub token"
-        403 -> "$operation: permission denied (HTTP 403)"
-        404 -> "$operation: resource missing or inaccessible (HTTP 404)"
-        410 -> "$operation: resource no longer available (HTTP 410)"
-        in 500..599 -> "$operation: server error (HTTP $code)"
-        else -> "$operation: HTTP $code"
-    })
+internal class HttpError(val code: Int, operation: String) :
+    IllegalStateException(
+        when (code) {
+            401 -> "$operation: authentication failed; check GitHub token"
+            403 -> "$operation: permission denied (HTTP 403)"
+            404 -> "$operation: resource missing or inaccessible (HTTP 404)"
+            410 -> "$operation: resource no longer available (HTTP 410)"
+            in 500..599 -> "$operation: server error (HTTP $code)"
+            else -> "$operation: HTTP $code"
+        },
+    )
 
 internal suspend fun <T> OkHttpClient.executeCancellable(req: Request, read: (Response) -> T): T = suspendCancellableCoroutine { continuation ->
     val call = newCall(req)
@@ -63,11 +66,16 @@ internal suspend fun <T> OkHttpClient.executeCancellable(req: Request, read: (Re
     })
 }
 
-
 // Narrow transport contract for deterministic finder tests without an Android Keystore.
 internal interface ActionsMetadataApi {
-    suspend fun response(u: HttpUrl, expected404: Boolean = false, attempt: Int? = null,
-        tagLookup: Boolean = false, force: Boolean = false, beforeRequest: (() -> Unit)? = null): ActionsResponse
+    suspend fun response(
+        u: HttpUrl,
+        expected404: Boolean = false,
+        attempt: Int? = null,
+        tagLookup: Boolean = false,
+        force: Boolean = false,
+        beforeRequest: (() -> Unit)? = null,
+    ): ActionsResponse
     suspend fun invalidate(u: HttpUrl, attempt: Int? = null)
     fun ensureCurrent()
 }
@@ -82,13 +90,16 @@ internal class GitHubActionsApi(private val app: Application, upstream: OkHttpCl
     private val stateGate = Mutex()
     private val networkGate = Mutex()
     private var state: Session? = null
+
     @Volatile private var generation = 0L
+
     @Volatile private var refreshBefore = 0L
-    private fun key() : SecretKey {
+    private fun key(): SecretKey {
         val alias = "bakasu-actions-token-v1"
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         return (store.getKey(alias, null) as? SecretKey) ?: KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
-            init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build()); generateKey()
+            init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
+            generateKey()
         }
     }
 
@@ -113,7 +124,9 @@ internal class GitHubActionsApi(private val app: Application, upstream: OkHttpCl
         try {
             temp.writeText(raw)
             moveReplacing(temp, tokenFile)
-        } finally { temp.delete() }
+        } finally {
+            temp.delete()
+        }
     }
 
     // An unreadable token is reported, not silently used.
@@ -127,49 +140,66 @@ internal class GitHubActionsApi(private val app: Application, upstream: OkHttpCl
         return "anonymous" to null
     }
 
-    suspend fun hasToken(): Boolean = withContext(Dispatchers.IO) { stateGate.withLock {
-        if (tokenFile.isFile) tokenFile.readText().let { '\n' !in it || it.substringAfter('\n').isNotEmpty() } else false
-    } }
-
-    suspend fun setToken(value: String) = withContext(Dispatchers.IO) { stateGate.withLock {
-        val raw = value.trim().takeIf { it.isNotEmpty() }?.let { token ->
-            try { encrypted(token) } catch (e: java.security.GeneralSecurityException) {
-                // The user is replacing an invalidated key, not recovering its previous ciphertext.
-                KeyStore.getInstance("AndroidKeyStore").apply { load(null); deleteEntry("bakasu-actions-token-v1") }
-                encrypted(token)
-            }
-        }.orEmpty()
-        // Credential and cache namespace are replaced atomically, including when removing a token.
-        storeToken("${UUID.randomUUID()}\n$raw")
-        generation++
-        state = null
-        refreshBefore = 0L
-        prefs.edit().remove("cacheRefreshBefore").commit()
-        cacheRoot.deleteRecursively()
-    } }
-
-    suspend fun refreshCache() = withContext(Dispatchers.IO) { stateGate.withLock {
-        refreshBefore = System.currentTimeMillis()
-        prefs.edit().putLong("cacheRefreshBefore", refreshBefore).apply()
-    } }
-
-    suspend fun session(): Session = withContext(Dispatchers.IO) { stateGate.withLock {
-        state ?: run {
-            val (namespace, raw) = loadToken()
-            val credential = raw?.let(::decrypt)
-            val dir = File(cacheRoot, namespace)
-            cacheRoot.listFiles()?.filter { it != dir }?.forEach { it.deleteRecursively() }
-            refreshBefore = maxOf(refreshBefore, prefs.getLong("cacheRefreshBefore", 0L))
-            Session(generation, credential, ActionsApiCache(dir)).also { state = it }
+    suspend fun hasToken(): Boolean = withContext(Dispatchers.IO) {
+        stateGate.withLock {
+            if (tokenFile.isFile) tokenFile.readText().let { '\n' !in it || it.substringAfter('\n').isNotEmpty() } else false
         }
-    } }
+    }
+
+    suspend fun setToken(value: String) = withContext(Dispatchers.IO) {
+        stateGate.withLock {
+            val raw = value.trim().takeIf { it.isNotEmpty() }?.let { token ->
+                try {
+                    encrypted(token)
+                } catch (e: java.security.GeneralSecurityException) {
+                    // The user is replacing an invalidated key, not recovering its previous ciphertext.
+                    KeyStore.getInstance("AndroidKeyStore").apply {
+                        load(null)
+                        deleteEntry("bakasu-actions-token-v1")
+                    }
+                    encrypted(token)
+                }
+            }.orEmpty()
+            // Credential and cache namespace are replaced atomically, including when removing a token.
+            storeToken("${UUID.randomUUID()}\n$raw")
+            generation++
+            state = null
+            refreshBefore = 0L
+            prefs.edit().remove("cacheRefreshBefore").commit()
+            cacheRoot.deleteRecursively()
+        }
+    }
+
+    suspend fun refreshCache() = withContext(Dispatchers.IO) {
+        stateGate.withLock {
+            refreshBefore = System.currentTimeMillis()
+            prefs.edit().putLong("cacheRefreshBefore", refreshBefore).apply()
+        }
+    }
+
+    suspend fun session(): Session = withContext(Dispatchers.IO) {
+        stateGate.withLock {
+            state ?: run {
+                val (namespace, raw) = loadToken()
+                val credential = raw?.let(::decrypt)
+                val dir = File(cacheRoot, namespace)
+                cacheRoot.listFiles()?.filter { it != dir }?.forEach { it.deleteRecursively() }
+                refreshBefore = maxOf(refreshBefore, prefs.getLong("cacheRefreshBefore", 0L))
+                Session(generation, credential, ActionsApiCache(dir)).also { state = it }
+            }
+        }
+    }
 
     inner class Session(private val version: Long, val credential: String?, private val cache: ActionsApiCache) : ActionsMetadataApi {
         private val pending = java.util.concurrent.ConcurrentHashMap<String, ActionsResponse>()
+
         @Volatile private var blockedUntil = 0L
+
         @Volatile private var blockedKind = RateKind.PRIMARY
         private var backoff = MINUTE
-        override fun ensureCurrent() { check(generation == version) { "GitHub token changed; refresh" } }
+        override fun ensureCurrent() {
+            check(generation == version) { "GitHub token changed; refresh" }
+        }
         private fun request(u: HttpUrl, auth: Boolean = true): Request.Builder = Request.Builder().url(u)
             .header("Accept", "application/vnd.github+json").apply {
                 if (u.host == "api.github.com") {
@@ -178,9 +208,14 @@ internal class GitHubActionsApi(private val app: Application, upstream: OkHttpCl
                 }
             }
         private fun rateError() = RateLimited("GitHub ${blockedKind.name.lowercase()} rate limit; retry after ${Instant.ofEpochMilli(blockedUntil)}")
+
         @Synchronized private fun limits(response: okhttp3.Response): Boolean {
-            val kind = rateKind(response.code, response.header("X-RateLimit-Remaining"), response.header("Retry-After"),
-                if (response.code == 403) runCatching { response.peekBody(64 * 1024L).string() }.getOrDefault("") else "")
+            val kind = rateKind(
+                response.code,
+                response.header("X-RateLimit-Remaining"),
+                response.header("Retry-After"),
+                if (response.code == 403) runCatching { response.peekBody(64 * 1024L).string() }.getOrDefault("") else "",
+            )
             if (kind != null) {
                 val now = System.currentTimeMillis()
                 val delay = rateDelay(kind, now, response.header("Retry-After"), response.header("X-RateLimit-Reset"), backoff)
@@ -230,8 +265,14 @@ internal class GitHubActionsApi(private val app: Application, upstream: OkHttpCl
             cache.remove(k)
         }
 
-        override suspend fun response(u: HttpUrl, expected404: Boolean, attempt: Int?, tagLookup: Boolean, force: Boolean,
-            beforeRequest: (() -> Unit)?): ActionsResponse {
+        override suspend fun response(
+            u: HttpUrl,
+            expected404: Boolean,
+            attempt: Int?,
+            tagLookup: Boolean,
+            force: Boolean,
+            beforeRequest: (() -> Unit)?,
+        ): ActionsResponse {
             val k = cacheKey(u, attempt)
             fun fresh(old: ActionsResponse?) = !force && old != null && (old.status != 404 || expected404) &&
                 freshResponse(System.currentTimeMillis(), old.time, ttl(u, old), if (refreshable(u, tagLookup)) refreshBefore else 0L)
@@ -255,25 +296,35 @@ internal class GitHubActionsApi(private val app: Application, upstream: OkHttpCl
                     metadataHttp.executeCancellable(req) { r ->
                         if (limits(r)) throw rateError()
                         if (!force && r.code == 304 && old != null && old.status == 200) {
-                            old.copy(time = now, etag = r.header("ETag") ?: old.etag,
-                                next = r.header("Link")?.let { hasNextPage(it) } ?: old.next)
-                        } else if (r.code == 404 && expected404) ActionsResponse("", null, now, 404, false)
-                        else {
+                            old.copy(
+                                time = now,
+                                etag = r.header("ETag") ?: old.etag,
+                                next = r.header("Link")?.let { hasNextPage(it) } ?: old.next,
+                            )
+                        } else if (r.code == 404 && expected404) {
+                            ActionsResponse("", null, now, 404, false)
+                        } else {
                             if (!r.isSuccessful) throw HttpError(r.code, operation)
                             val bytes = java.io.ByteArrayOutputStream()
                             (r.body ?: error("$operation: empty response")).byteStream().use { copyLimited(it, bytes, 8L * 1024 * 1024) }
                             ActionsResponse(bytes.toString("UTF-8"), r.header("ETag"), now, r.code, hasNextPage(r.header("Link")))
                         }
                     }
-                } catch (e: IOException) { throw IllegalStateException("$operation: network or response read failed", e) }
+                } catch (e: IOException) {
+                    throw IllegalStateException("$operation: network or response read failed", e)
+                }
                 ensureCurrent()
                 pending[k] = result
                 result
             }.also { result ->
-                try { stateGate.withLock {
-                    ensureCurrent()
-                    if (pending[k] === result) cache.put(k, result)
-                } } finally { pending.remove(k, result) }
+                try {
+                    stateGate.withLock {
+                        ensureCurrent()
+                        if (pending[k] === result) cache.put(k, result)
+                    }
+                } finally {
+                    pending.remove(k, result)
+                }
             }
         }
 
@@ -281,11 +332,18 @@ internal class GitHubActionsApi(private val app: Application, upstream: OkHttpCl
         suspend fun <T> downloadResponse(u: HttpUrl, auth: Boolean, read: (Response) -> T): T {
             ensureCurrent()
             val req = request(u, auth).build()
-            return if (u.host == "api.github.com") networkGate.withLock {
-                ensureCurrent()
-                if (System.currentTimeMillis() < blockedUntil) throw rateError()
-                http.executeCancellable(req) { r -> if (limits(r)) throw rateError(); read(r) }
-            } else http.executeCancellable(req, read)
+            return if (u.host == "api.github.com") {
+                networkGate.withLock {
+                    ensureCurrent()
+                    if (System.currentTimeMillis() < blockedUntil) throw rateError()
+                    http.executeCancellable(req) { r ->
+                        if (limits(r)) throw rateError()
+                        read(r)
+                    }
+                }
+            } else {
+                http.executeCancellable(req, read)
+            }
         }
     }
 }

@@ -21,13 +21,26 @@ internal class ActionsUpdateFinder(private val api: ActionsMetadataApi) {
     private data class Page(val items: List<JSONObject>, val next: Boolean)
     private fun pageUrl(u: HttpUrl, n: Int) = u.newBuilder().addQueryParameter("per_page", ACTIONS_PAGE_SIZE.toString())
         .addQueryParameter("page", n.toString()).build()
-    private suspend fun page(u: HttpUrl, n: Int, key: String? = null, attempt: Int? = null,
-        beforeRequest: (() -> Unit)? = null, force: Boolean = false): Page {
+    private suspend fun page(
+        u: HttpUrl,
+        n: Int,
+        key: String? = null,
+        attempt: Int? = null,
+        beforeRequest: (() -> Unit)? = null,
+        force: Boolean = false,
+    ): Page {
         val result = api.response(pageUrl(u, n), attempt = attempt, force = force, beforeRequest = beforeRequest)
         return Page(objects(if (key == null) JSONArray(result.value) else JSONObject(result.value).getJSONArray(key)), result.next)
     }
-    private suspend fun pages(u: HttpUrl, key: String? = null, max: Int = ACTIONS_RUN_PAGES, strict: Boolean = false,
-        attempt: Int? = null, beforeRequest: (() -> Unit)? = null, force: Boolean = false): List<JSONObject> {
+    private suspend fun pages(
+        u: HttpUrl,
+        key: String? = null,
+        max: Int = ACTIONS_RUN_PAGES,
+        strict: Boolean = false,
+        attempt: Int? = null,
+        beforeRequest: (() -> Unit)? = null,
+        force: Boolean = false,
+    ): List<JSONObject> {
         val result = mutableListOf<JSONObject>()
         for (n in 1..max) {
             val p = page(u, n, key, attempt, beforeRequest, force)
@@ -41,8 +54,11 @@ internal class ActionsUpdateFinder(private val api: ActionsMetadataApi) {
 
     private suspend fun ref(s: ActionsSource, path: List<String>, name: String, tagLookup: Boolean = false): ActionsResponse {
         require(name.isNotEmpty() && name.split('/').none { it == "." || it == ".." }) { "Invalid Git reference" }
-        return api.response(url(s.repo, *(path + name).toTypedArray()), expected404 = true,
-            tagLookup = tagLookup)
+        return api.response(
+            url(s.repo, *(path + name).toTypedArray()),
+            expected404 = true,
+            tagLookup = tagLookup,
+        )
     }
 
     suspend fun discover(s: ActionsSource): ActionsUpdates.Discovery {
@@ -53,7 +69,9 @@ internal class ActionsUpdateFinder(private val api: ActionsMetadataApi) {
             val runs = page(url(s.repo, "actions", "workflows", s.workflow, "runs").newBuilder().addQueryParameter("status", "success").addQueryParameter("branch", s.ref).build(), 1, "workflow_runs").items
             val latest = runs.firstOrNull { locallyEligible(s, it) }
             if (latest == null) emptyList() else pages(url(s.repo, "actions", "runs", latest.getLong("id").toString(), "artifacts"), "artifacts", 2, attempt = latest.optInt("run_attempt", 1)).filter(::activeArtifact).map { it.optString("name") }
-        } else emptyList()
+        } else {
+            emptyList()
+        }
         api.ensureCurrent()
         return ActionsUpdates.Discovery(workflows, refs, artifacts)
     }
@@ -69,46 +87,58 @@ internal class ActionsUpdateFinder(private val api: ActionsMetadataApi) {
 
     private fun artifactUrl(s: ActionsSource, runId: Long) = url(s.repo, "actions", "runs", runId.toString(), "artifacts")
         .newBuilder().apply { exactArtifactName(s.artifact)?.let { addQueryParameter("name", it) } }.build()
-    suspend fun artifactList(s: ActionsSource, runId: Long, attempt: Int, force: Boolean = false,
-        beforeRequest: (() -> Unit)? = null): List<JSONObject> {
+    suspend fun artifactList(
+        s: ActionsSource,
+        runId: Long,
+        attempt: Int,
+        force: Boolean = false,
+        beforeRequest: (() -> Unit)? = null,
+    ): List<JSONObject> {
         val u = artifactUrl(s, runId)
         if (force) for (n in 1..ACTIONS_ARTIFACT_PAGES) api.invalidate(pageUrl(u, n), attempt)
         return pages(u, "artifacts", ACTIONS_ARTIFACT_PAGES, strict = true, attempt = attempt, beforeRequest = beforeRequest, force = force)
     }
 
-    private fun baseline(module: InstalledModule, s: ActionsSource, repositoryId: Long, workflowId: Long, installed: JSONObject?): ActionsArtifact? =
-        installed?.takeIf { it.optInt("code", -1) == module.versionCode && it.optString("version") == module.version }
-            ?.let { runCatching { ActionsArtifact.read(it.getJSONObject("artifact")) }.getOrNull() }
-            ?.takeIf { it.source.sameStream(s) && it.workflowId == workflowId && it.repositoryId == repositoryId && validCreatedAt(it.createdAt) != null }
+    private fun baseline(module: InstalledModule, s: ActionsSource, repositoryId: Long, workflowId: Long, installed: JSONObject?): ActionsArtifact? = installed?.takeIf { it.optInt("code", -1) == module.versionCode && it.optString("version") == module.version }
+        ?.let { runCatching { ActionsArtifact.read(it.getJSONObject("artifact")) }.getOrNull() }
+        ?.takeIf { it.source.sameStream(s) && it.workflowId == workflowId && it.repositoryId == repositoryId && validCreatedAt(it.createdAt) != null }
 
     private suspend fun verifyBranch(s: ActionsSource) {
         require(ref(s, listOf("branches"), s.ref).status != 404) { "Branch missing or inaccessible" }
         require(ref(s, listOf("git", "ref", "tags"), s.ref, tagLookup = true).status == 404) { "Branch and tag share this name; cannot safely distinguish runs" }
     }
 
-    private fun candidate(s: ActionsSource, repositoryId: Long, workflowId: Long, public: Boolean,
-        run: JSONObject, a: JSONObject): ActionsArtifact {
+    private fun candidate(
+        s: ActionsSource,
+        repositoryId: Long,
+        workflowId: Long,
+        public: Boolean,
+        run: JSONObject,
+        a: JSONObject,
+    ): ActionsArtifact {
         api.ensureCurrent()
-        return ActionsArtifact(s, workflowId, run.getLong("id"), run.getLong("run_number"), run.optInt("run_attempt", 1),
+        return ActionsArtifact(
+            s, workflowId, run.getLong("id"), run.getLong("run_number"), run.optInt("run_attempt", 1),
             a.getLong("id"), a.getString("name"), run.getString("head_sha"), digest(a), run.getString("event"), public, repositoryId,
-            requireNotNull(validCreatedAt(run.optString("created_at"))) { "GitHub returned an invalid run creation time" }, run.optString("display_title"))
+            requireNotNull(validCreatedAt(run.optString("created_at"))) { "GitHub returned an invalid run creation time" }, run.optString("display_title"),
+        )
     }
 
-    private fun eligible(s: ActionsSource, run: JSONObject, repositoryId: Long, workflowId: Long): Boolean =
-        locallyEligible(s, run) && run.optLong("workflow_id") == workflowId &&
-            run.optJSONObject("head_repository")?.optLong("id") == repositoryId &&
-            run.optLong("id") > 0 && run.optLong("run_number") > 0 && run.optInt("run_attempt", 1) > 0
+    private fun eligible(s: ActionsSource, run: JSONObject, repositoryId: Long, workflowId: Long): Boolean = locallyEligible(s, run) && run.optLong("workflow_id") == workflowId &&
+        run.optJSONObject("head_repository")?.optLong("id") == repositoryId &&
+        run.optLong("id") > 0 && run.optLong("run_number") > 0 && run.optInt("run_attempt", 1) > 0
 
-    private fun recentRunsUrl(s: ActionsSource, workflowId: Long) =
-        url(s.repo, "actions", "workflows", workflowId.toString(), "runs").newBuilder()
-            .addQueryParameter("status", "success").addQueryParameter("branch", s.ref).build()
+    private fun recentRunsUrl(s: ActionsSource, workflowId: Long) = url(s.repo, "actions", "workflows", workflowId.toString(), "runs").newBuilder()
+        .addQueryParameter("status", "success").addQueryParameter("branch", s.ref).build()
 
     // Metadata only. Use the same cached first page for listing and subsequent selection.
     private suspend fun recentPage(s: ActionsSource): Pair<Long, List<JSONObject>> {
         val workflowUrl = url(s.repo, "actions", "workflows", s.workflow)
         var cachedWorkflow = true
         var workflowId = json(workflowUrl, beforeRequest = { cachedWorkflow = false }).getLong("id")
-        val batch = try { page(recentRunsUrl(s, workflowId), 1, "workflow_runs") } catch (e: HttpError) {
+        val batch = try {
+            page(recentRunsUrl(s, workflowId), 1, "workflow_runs")
+        } catch (e: HttpError) {
             if (e.code != 404 || !cachedWorkflow) throw e
             api.invalidate(workflowUrl)
             workflowId = JSONObject(api.response(workflowUrl, force = true).value).getLong("id")
@@ -137,7 +167,9 @@ internal class ActionsUpdateFinder(private val api: ActionsMetadataApi) {
         verifyBranch(s)
         val workflowUrl = url(s.repo, "actions", "workflows", s.workflow)
         var cachedWorkflow = false
-        val (initialWorkflowId, listed) = if (recent != null) recentPage(s) else {
+        val (initialWorkflowId, listed) = if (recent != null) {
+            recentPage(s)
+        } else {
             cachedWorkflow = true
             json(workflowUrl, beforeRequest = { cachedWorkflow = false }).getLong("id") to emptyList<JSONObject>()
         }
@@ -146,7 +178,8 @@ internal class ActionsUpdateFinder(private val api: ActionsMetadataApi) {
         val runWorkflowId = run.optLong("workflow_id")
         // Refresh only a cached workflow identity, and only for an otherwise eligible run.
         if (cachedWorkflow && runWorkflowId > 0 && runWorkflowId != workflowId && run.optLong("id") == id &&
-            eligible(s, run, repositoryId, runWorkflowId)) {
+            eligible(s, run, repositoryId, runWorkflowId)
+        ) {
             api.invalidate(workflowUrl)
             workflowId = JSONObject(api.response(workflowUrl, force = true).value).getLong("id")
         }
@@ -181,8 +214,9 @@ internal class ActionsUpdateFinder(private val api: ActionsMetadataApi) {
             var sameArtifact = false
             var restart = false
             for (n in 1..ACTIONS_RUN_PAGES) {
-                val batch = try { page(runsUrl, n, "workflow_runs") }
-                catch (e: HttpError) {
+                val batch = try {
+                    page(runsUrl, n, "workflow_runs")
+                } catch (e: HttpError) {
                     if (e.code != 404 || recovered || !cachedWorkflow) throw e
                     api.invalidate(workflowUrl)
                     workflowId = JSONObject(api.response(workflowUrl, force = true).value).getLong("id")
@@ -228,14 +262,20 @@ internal class ActionsUpdateFinder(private val api: ActionsMetadataApi) {
 
 internal fun parseRunId(s: ActionsSource, input: String): Long {
     val text = input.trim()
-    val id = if (text.matches(Regex("[0-9]+"))) text.toLongOrNull() else {
+    val id = if (text.matches(Regex("[0-9]+"))) {
+        text.toLongOrNull()
+    } else {
         val u = text.toHttpUrlOrNull()
         val parts = u?.pathSegments.orEmpty().let { if (it.lastOrNull() == "") it.dropLast(1) else it }
-        val validPath = parts.size == 5 || (parts.size == 7 && parts[5] in setOf("job", "attempts") &&
-            parts[6].matches(Regex("[0-9]+")) && parts[6].toLongOrNull()?.let { it > 0 } == true)
-        require(u != null && u.isHttps && u.host == "github.com" && u.port == 443 &&
-            u.username.isEmpty() && u.password.isEmpty() && validPath &&
-            parts.take(2).joinToString("/").equals(s.repo, true) && parts.subList(2, 4) == listOf("actions", "runs")) {
+        val validPath = parts.size == 5 || (
+            parts.size == 7 && parts[5] in setOf("job", "attempts") &&
+                parts[6].matches(Regex("[0-9]+")) && parts[6].toLongOrNull()?.let { it > 0 } == true
+            )
+        require(
+            u != null && u.isHttps && u.host == "github.com" && u.port == 443 &&
+                u.username.isEmpty() && u.password.isEmpty() && validPath &&
+                parts.take(2).joinToString("/").equals(s.repo, true) && parts.subList(2, 4) == listOf("actions", "runs"),
+        ) {
             "Enter a run ID or GitHub Actions run URL for the configured repository"
         }
         parts[4].takeIf { it.matches(Regex("[0-9]+")) }?.toLongOrNull()
