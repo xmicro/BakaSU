@@ -24,7 +24,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -68,7 +68,7 @@ private fun suggestedRepo(updateJson: String): String {
 @Composable
 fun ActionsSourceDialog(moduleId: String, updateJson: String, onDismiss: () -> Unit, onSaved: () -> Unit) {
     val updates = koinInject<ActionsUpdates>()
-    val context = LocalContext.current
+    val resources = LocalResources.current
     var source by remember(moduleId) { mutableStateOf(ActionsSource()) }
     var loaded by remember(moduleId) { mutableStateOf(false) }
     var discovery by remember { mutableStateOf<ActionsUpdates.Discovery?>(null) }
@@ -83,7 +83,7 @@ fun ActionsSourceDialog(moduleId: String, updateJson: String, onDismiss: () -> U
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            message = e.message ?: context.getString(R.string.actions_config_error)
+            message = e.message ?: resources.getString(R.string.actions_config_error)
         }
     }
     AlertDialog(
@@ -138,7 +138,7 @@ fun ActionsSourceDialog(moduleId: String, updateJson: String, onDismiss: () -> U
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
-                                message = e.message ?: context.getString(R.string.actions_discovery_error)
+                                message = e.message ?: resources.getString(R.string.actions_discovery_error)
                             } finally {
                                 busy = false
                             }
@@ -176,7 +176,7 @@ fun ActionsSourceDialog(moduleId: String, updateJson: String, onDismiss: () -> U
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        message = e.message ?: context.getString(R.string.actions_config_error)
+                        message = e.message ?: resources.getString(R.string.actions_config_error)
                     } finally {
                         busy = false
                     }
@@ -190,7 +190,7 @@ fun ActionsSourceDialog(moduleId: String, updateJson: String, onDismiss: () -> U
 @Composable
 fun ActionsTokenDialog(onDismiss: () -> Unit) {
     val updates = koinInject<ActionsUpdates>()
-    val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     var token by remember { mutableStateOf("") }
     var configured by remember { mutableStateOf(false) }
@@ -202,7 +202,7 @@ fun ActionsTokenDialog(onDismiss: () -> Unit) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            message = context.getString(R.string.actions_token_read_error)
+            message = resources.getString(R.string.actions_token_read_error)
             configured = true
         } finally {
             busy = false
@@ -217,7 +217,7 @@ fun ActionsTokenDialog(onDismiss: () -> Unit) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                message = context.getString(R.string.actions_token_save_error)
+                message = resources.getString(R.string.actions_token_save_error)
             } finally {
                 busy = false
             }
@@ -256,7 +256,7 @@ fun ActionsBuildDialog(
     onSelected: (ActionsUpdates.BuildSelection) -> Unit,
 ) {
     val updates = koinInject<ActionsUpdates>()
-    val context = LocalContext.current
+    val resources = LocalResources.current
     var runs by remember(moduleId, source) { mutableStateOf<List<ActionsUpdates.RecentRun>>(emptyList()) }
     var loading by remember(moduleId, source) { mutableStateOf(true) }
     var message by remember(moduleId, source) { mutableStateOf("") }
@@ -267,7 +267,7 @@ fun ActionsBuildDialog(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            message = e.message ?: context.getString(R.string.actions_runs_error)
+            message = e.message ?: resources.getString(R.string.actions_runs_error)
         } finally {
             loading = false
         }
