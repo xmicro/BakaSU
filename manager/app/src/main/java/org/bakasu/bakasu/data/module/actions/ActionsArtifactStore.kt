@@ -2,6 +2,7 @@ package org.bakasu.bakasu.data.module.actions
 
 import android.app.Application
 import android.net.Uri
+import android.util.Log
 import java.io.File
 import java.util.UUID
 import java.util.zip.ZipException
@@ -160,8 +161,10 @@ internal class ActionsArtifactStore(
         val temp = File(work, "tmp-${UUID.randomUUID()}").apply { check(mkdir()) { "Cannot create temporary download directory" } }
         try {
             val outer = File(temp, "outer.zip")
+            Log.d("ActionsUpdate", "Downloading artifact ${a.id} for $id")
             val downloaded = download(session, a, outer)
             val origin = downloaded.origin
+            Log.d("ActionsUpdate", "Verifying module ZIP for $id")
             val selected = try {
                 ActionsArchive.selectVerified(outer, temp, id, a.source.inner)
             } catch (e: ZipException) {
@@ -185,6 +188,7 @@ internal class ActionsArtifactStore(
             val metaTemp = File(temp, "selected.json").apply { writeText(meta.toString()) }
             moveReplacing(selected.file, file)
             moveReplacing(metaTemp, metadata(file))
+            Log.d("ActionsUpdate", "Prepared artifact ${a.id} for $id")
             prepared.copy(uri = Uri.fromFile(file))
         } finally {
             temp.deleteRecursively()

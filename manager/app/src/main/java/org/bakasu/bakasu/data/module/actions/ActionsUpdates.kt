@@ -2,6 +2,7 @@ package org.bakasu.bakasu.data.module.actions
 
 import android.app.Application
 import android.net.Uri
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -10,6 +11,15 @@ import org.bakasu.bakasu.domain.model.ActionsSource
 import org.bakasu.bakasu.domain.model.InstalledModule
 import org.bakasu.bakasu.domain.model.ModuleUpdateMetadata
 import org.json.JSONObject
+
+// Keep expected preparation failures inside the loading dialog's async child.
+internal suspend fun <T> actionsPreparationResult(block: suspend () -> T): Result<T> = try {
+    Result.success(block())
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    Result.failure(e)
+}
 
 class ActionsUpdates(app: Application, httpClient: OkHttpClient) {
     private val prefs by lazy { app.getSharedPreferences("actions_module_updates", 0) }

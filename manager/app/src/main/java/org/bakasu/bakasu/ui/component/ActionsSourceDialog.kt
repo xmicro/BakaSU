@@ -41,14 +41,14 @@ import org.bakasu.bakasu.domain.model.removedActionsEvents
 import org.koin.compose.koinInject
 
 @Composable
-private fun ActionsChoices(label: String, choices: List<String>, onChoose: (String) -> Unit) {
+private fun ActionsChoices(label: String, choices: List<String>, enabled: Boolean, onChoose: (String) -> Unit) {
     if (choices.isEmpty()) return
     var expanded by remember { mutableStateOf(false) }
     Box {
-        TextButton(onClick = { expanded = true }) { Text(stringResource(R.string.actions_select, label)) }
+        TextButton(enabled = enabled, onClick = { expanded = true }) { Text(stringResource(R.string.actions_select, label)) }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             choices.distinct().forEach { choice ->
-                DropdownMenuItem(text = { Text(choice) }, onClick = {
+                DropdownMenuItem(text = { Text(choice) }, enabled = enabled, onClick = {
                     expanded = false
                     onChoose(choice)
                 })
@@ -71,11 +71,33 @@ fun ActionsSourceDialog(moduleId: String, updateJson: String, onDismiss: () -> U
     val resources = LocalResources.current
     var source by remember(moduleId) { mutableStateOf(ActionsSource()) }
     var loaded by remember(moduleId) { mutableStateOf(false) }
-    var discovery by remember { mutableStateOf<ActionsUpdates.Discovery?>(null) }
+    var discovery by remember(moduleId) { mutableStateOf<Pair<ActionsSource, ActionsUpdates.Discovery>?>(null) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val knownEvents = actionsEvents.toSet() + removedActionsEvents
+    val repositoryDiscovery = discovery?.takeIf { it.first.repo.equals(source.repo, ignoreCase = true) }
+    val artifactChoices = repositoryDiscovery?.takeIf {
+        it.first.workflow == source.workflow && it.first.ref == source.ref && it.first.events == source.events
+    }?.second?.artifacts.orEmpty()
+    fun discover() {
+        if (busy) return
+        val snapshot = source
+        busy = true
+        message = ""
+        scope.launch {
+            try {
+                val result = updates.discover(snapshot)
+                if (source.repo.equals(snapshot.repo, ignoreCase = true)) discovery = snapshot to result
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (source.repo.equals(snapshot.repo, ignoreCase = true)) message = e.message ?: resources.getString(R.string.actions_discovery_error)
+            } finally {
+                busy = false
+            }
+        }
+    }
     LaunchedEffect(moduleId) {
         try {
             source = withContext(Dispatchers.IO) { updates.source(moduleId) }
@@ -110,40 +132,22 @@ fun ActionsSourceDialog(moduleId: String, updateJson: String, onDismiss: () -> U
                     }, label = { Text(stringResource(R.string.actions_repo)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(source.workflow, {
                         source = source.copy(workflow = it.trim())
-                        discovery = null
                     }, label = { Text(stringResource(R.string.actions_workflow)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    ActionsChoices(stringResource(R.string.actions_workflow_short), discovery?.workflows.orEmpty()) {
+                    ActionsChoices(stringResource(R.string.actions_workflow_short), repositoryDiscovery?.second?.workflows.orEmpty(), enabled = !busy) {
                         source = source.copy(workflow = it)
-                        discovery = null
+                        if (source.ref.isNotBlank()) discover()
                     }
                     OutlinedTextField(source.ref, {
                         source = source.copy(ref = it.trim())
-                        discovery = null
                     }, label = { Text(stringResource(R.string.actions_branch)) }, placeholder = { Text(stringResource(R.string.actions_branch_example)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    ActionsChoices(stringResource(R.string.actions_branch), discovery?.refs.orEmpty()) {
+                    ActionsChoices(stringResource(R.string.actions_branch), repositoryDiscovery?.second?.refs.orEmpty(), enabled = !busy) {
                         source = source.copy(ref = it)
-                        discovery = null
+                        if (source.workflow.isNotBlank()) discover()
                     }
                     OutlinedTextField(source.artifact, { source = source.copy(artifact = it) }, label = { Text(stringResource(R.string.actions_artifact)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    ActionsChoices(stringResource(R.string.actions_artifact_short), discovery?.artifacts.orEmpty()) { source = source.copy(artifact = it) }
+                    ActionsChoices(stringResource(R.string.actions_artifact_short), artifactChoices, enabled = !busy) { source = source.copy(artifact = it) }
                     OutlinedTextField(source.inner, { source = source.copy(inner = it) }, label = { Text(stringResource(R.string.actions_inner)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    TextButton(enabled = !busy, onClick = {
-                        val snapshot = source
-                        busy = true
-                        message = ""
-                        scope.launch {
-                            try {
-                                val result = updates.discover(snapshot)
-                                if (source == snapshot) discovery = result
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                message = e.message ?: resources.getString(R.string.actions_discovery_error)
-                            } finally {
-                                busy = false
-                            }
-                        }
-                    }) { Text(stringResource(if (busy) R.string.actions_working else R.string.actions_discover)) }
+                    TextButton(enabled = !busy, onClick = { discover() }) { Text(stringResource(if (busy) R.string.actions_working else R.string.actions_discover)) }
                     Text(stringResource(R.string.actions_events))
                     actionsEvents.forEach { event ->
                         Row(verticalAlignment = Alignment.CenterVertically) {

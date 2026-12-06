@@ -133,6 +133,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bakasu.bakasu.R
 import org.bakasu.bakasu.data.module.actions.ActionsUpdates
+import org.bakasu.bakasu.data.module.actions.actionsPreparationResult
 import org.bakasu.bakasu.data.settings.SettingsPlatformRepository
 import org.bakasu.bakasu.domain.model.ActionsSource
 import org.bakasu.bakasu.domain.model.DocumentFormat
@@ -858,14 +859,16 @@ private fun ModuleList(
                 showToast(context.getString(if (sourceResult.isFailure) R.string.actions_source_read_error else R.string.actions_state_changed))
                 return
             }
-            val (artifact, prepared) = try {
-                loadingDialog.withLoading {
+            val outcome = loadingDialog.withLoading {
+                actionsPreparationResult {
+                    Log.d("ActionsUpdate", "Selecting build for ${module.id}")
                     val candidate = if (manualSelection != null) viewModel.selectActionsBuild(module, manualSelection) else checkNotNull(selected)
+                    Log.d("ActionsUpdate", "Preparing artifact ${candidate.id} for ${module.id}")
                     candidate to viewModel.prepareActions(module, candidate)
                 }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
+            }
+            val (artifact, prepared) = outcome.getOrElse { e ->
+                Log.w("ActionsUpdate", "Preparation failed for ${module.id}: ${e.javaClass.simpleName}")
                 withContext(Dispatchers.Main) {
                     actionsFailure = module to (e.message ?: context.getString(R.string.actions_download_error))
                 }
@@ -1606,14 +1609,26 @@ fun ModuleItem(
                     containerColor = MaterialTheme.colorScheme.secondaryContainer,
                 )
                 var showActionsMenu by remember(module.id) { mutableStateOf(false) }
-                var menuSource by remember(module.id) { mutableStateOf<Result<ActionsSource>?>(null) }
-                LaunchedEffect(module.id, showActionsMenu) {
-                    if (showActionsMenu) menuSource = viewModel.actionsSource(module.id)
-                }
+                var checkingActionsMenu by remember(module.id) { mutableStateOf(false) }
                 Box {
-                    IconButton(onClick = {
-                        menuSource = null
-                        showActionsMenu = true
+                    IconButton(enabled = !checkingActionsMenu, onClick = {
+                        if (onSelectBuild == null) {
+                            showUpdateSource = true
+                        } else {
+                            checkingActionsMenu = true
+                            scope.launch {
+                                try {
+                                    val source = viewModel.actionsSource(module.id).getOrNull()
+                                    if (source?.mode == "actions") {
+                                        showActionsMenu = true
+                                    } else {
+                                        showUpdateSource = true
+                                    }
+                                } finally {
+                                    checkingActionsMenu = false
+                                }
+                            }
+                        }
                     }) {
                         Icon(Icons.TwoTone.MoreVert, contentDescription = stringResource(R.string.actions_update_source))
                     }
@@ -1622,13 +1637,7 @@ fun ModuleItem(
                             showActionsMenu = false
                             showUpdateSource = true
                         })
-                        if (menuSource?.isFailure == true) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.actions_source_read_error)) },
-                                enabled = false,
-                                onClick = {},
-                            )
-                        } else if (menuSource?.getOrNull()?.mode == "actions" && onSelectBuild != null) {
+                        if (onSelectBuild != null) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.actions_select_build)) }, onClick = {
                                 showActionsMenu = false
                                 onSelectBuild()
