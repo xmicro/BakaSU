@@ -66,7 +66,11 @@ class ActionsTransportTest {
                         client.executeCancellable<Unit>(request) { throw failure }
                     }
                 }
-                check(result.exceptionOrNull() === failure)
+                // Coroutine stack-trace recovery can copy exceptions across suspension points.
+                val actual = checkNotNull(result.exceptionOrNull())
+                check(actual.javaClass == failure.javaClass)
+                check(actual.message == failure.message)
+                check(generateSequence(actual) { it.cause }.any { it === failure })
             }
         }
     }
