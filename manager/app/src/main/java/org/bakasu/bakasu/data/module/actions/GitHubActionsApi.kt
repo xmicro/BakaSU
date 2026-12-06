@@ -207,8 +207,9 @@ internal class GitHubActionsApi(private val app: Application, upstream: OkHttpCl
             check(generation == version) { "GitHub token changed; refresh" }
         }
         private fun request(u: HttpUrl, auth: Boolean = true): Request.Builder = Request.Builder().url(u)
-            .header("Accept", "application/vnd.github+json").apply {
+            .apply {
                 if (u.host == "api.github.com") {
+                    header("Accept", "application/vnd.github+json")
                     header("X-GitHub-Api-Version", "2022-11-28")
                     if (auth) credential?.let { header("Authorization", "Bearer $it") }
                 }
