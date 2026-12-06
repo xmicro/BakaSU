@@ -8,7 +8,11 @@ import org.junit.Test
 
 private fun zip(file: File, vararg files: Pair<String, ByteArray>) {
     ZipOutputStream(file.outputStream()).use { out ->
-        files.forEach { (name, bytes) -> out.putNextEntry(ZipEntry(name)); out.write(bytes); out.closeEntry() }
+        files.forEach { (name, bytes) ->
+            out.putNextEntry(ZipEntry(name))
+            out.write(bytes)
+            out.closeEntry()
+        }
     }
 }
 
@@ -24,7 +28,10 @@ class ActionsPolicyTest {
         check(!newerRun(100, 1, BuildOrder(100, 1, 10)))
         check(!newerRun(99, 8, BuildOrder(100, 1, 10)))
         val firstSearch = RunInvestigations()
-        for (run in 1L..10L) { firstSearch.beforeRequest(run); firstSearch.beforeRequest(run) }
+        for (run in 1L..10L) {
+            firstSearch.beforeRequest(run)
+            firstSearch.beforeRequest(run)
+        }
         check(runCatching { firstSearch.beforeRequest(11) }.exceptionOrNull() is IncompleteActionsSearch)
         // A refresh reads ten fresh entries without calling beforeRequest; ten more runs are available.
         val secondSearch = RunInvestigations()
@@ -72,7 +79,9 @@ class ActionsPolicyTest {
             corrupt.put("bad", r)
             corruptDir.listFiles()!!.single().writeText("broken")
             check(corrupt.get("bad") == null)
-        } finally { cacheDir.deleteRecursively() }
+        } finally {
+            cacheDir.deleteRecursively()
+        }
     }
 
     @Test fun replacesCompletedFile() {
@@ -82,7 +91,9 @@ class ActionsPolicyTest {
             val to = File(dir, "destination").apply { writeText("old") }
             moveReplacing(from, to)
             check(to.readText() == "new" && !from.exists())
-        } finally { dir.deleteRecursively() }
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
     @Test fun orderingAndWildcardMatching() {
@@ -139,6 +150,8 @@ class ActionsPolicyTest {
             check(runCatching { ActionsArchive.inspect(outer) }.isFailure)
             zip(outer, "module.prop" to "id=example\nid=other\nversion=1.5\nversionCode=150\n".toByteArray())
             check(runCatching { ActionsArchive.inspect(outer) }.isFailure)
-        } finally { dir.deleteRecursively() }
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 }

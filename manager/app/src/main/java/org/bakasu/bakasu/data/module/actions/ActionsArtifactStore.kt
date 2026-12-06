@@ -15,8 +15,12 @@ import org.bakasu.bakasu.domain.model.InstalledModule
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal class ActionsArtifactStore(private val app: Application, private val api: GitHubActionsApi,
-    private val source: (String) -> ActionsSource, private val saveBaseline: (String, String?) -> Unit) {
+internal class ActionsArtifactStore(
+    private val app: Application,
+    private val api: GitHubActionsApi,
+    private val source: (String) -> ActionsSource,
+    private val saveBaseline: (String, String?) -> Unit,
+) {
     private val work get() = File(app.filesDir, "actions-module-downloads")
     private val downloadGate = Mutex()
     private var cleanedTemporary = false
@@ -43,7 +47,9 @@ internal class ActionsArtifactStore(private val app: Application, private val ap
                             val hash = java.security.MessageDigest.getInstance("SHA-256")
                             body.byteStream().use { input -> java.security.DigestOutputStream(destination.outputStream(), hash).use { copyLimited(input, it, MAX_ARCHIVE) } }
                             downloadedHash = hash.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
-                        } catch (e: IllegalArgumentException) { throw IllegalStateException(e.message ?: "Artifact exceeds size limit", e) }
+                        } catch (e: IllegalArgumentException) {
+                            throw IllegalStateException(e.message ?: "Artifact exceeds size limit", e)
+                        }
                         null
                     }
                 }
@@ -72,17 +78,28 @@ internal class ActionsArtifactStore(private val app: Application, private val ap
             return "nightly.link"
         }
         fun unavailable(e: HttpError) = IllegalStateException("Selected artifact is missing or inaccessible; refresh or select another build", e)
-        val origin = try { downloadOnce() } catch (e: HttpError) {
+        val origin = try {
+            downloadOnce()
+        } catch (e: HttpError) {
             if (e.code == 410) throw unavailable(e)
             if (e.code != 404) throw e
             // Revalidate the selected artifact once; never silently substitute a different artifact.
-            val matches = try { ActionsUpdateFinder(session).artifactList(a.source, a.runId, a.attempt, force = true) }
-                catch (missing: HttpError) { if (missing.code == 404 || missing.code == 410) throw unavailable(missing); throw missing }
+            val matches = try {
+                ActionsUpdateFinder(session).artifactList(a.source, a.runId, a.attempt, force = true)
+            } catch (missing: HttpError) {
+                if (missing.code == 404 || missing.code == 410) throw unavailable(missing)
+                throw missing
+            }
                 .filter { activeArtifact(it) && glob(a.source.artifact, it.getString("name")) }
             if (matches.size != 1 || matches.single().getLong("id") != a.id ||
-                matches.single().getString("name") != a.name || digest(matches.single()) != a.digest) throw unavailable(e)
+                matches.single().getString("name") != a.name || digest(matches.single()) != a.digest
+            ) {
+                throw unavailable(e)
+            }
             destination.delete()
-            try { downloadOnce() } catch (again: HttpError) {
+            try {
+                downloadOnce()
+            } catch (again: HttpError) {
                 if (again.code == 404 || again.code == 410) throw unavailable(again)
                 throw again
             }
@@ -115,8 +132,10 @@ internal class ActionsArtifactStore(private val app: Application, private val ap
         val cutoff = System.currentTimeMillis() - 2 * 86400_000L
         work.listFiles()?.filter { it.isFile && it.extension == "zip" && it.lastModified() < cutoff }
             ?.forEach { if (it.delete()) metadata(it).delete() }
-        work.listFiles()?.filter { it.isFile && it.extension == "json" && it.lastModified() < cutoff &&
-            !File(work, it.nameWithoutExtension + ".zip").exists() }?.forEach { it.delete() }
+        work.listFiles()?.filter {
+            it.isFile && it.extension == "json" && it.lastModified() < cutoff &&
+                !File(work, it.nameWithoutExtension + ".zip").exists()
+        }?.forEach { it.delete() }
         // Immutable staging filenames bind an already-confirmed URI to its exact bytes.
         val prefix = stem(id, a) + "-"
         val cached = work.listFiles()?.firstNotNullOfOrNull { file ->
@@ -143,11 +162,17 @@ internal class ActionsArtifactStore(private val app: Application, private val ap
             val outer = File(temp, "outer.zip")
             val downloaded = download(session, a, outer)
             val origin = downloaded.origin
-            val selected = try { ActionsArchive.selectVerified(outer, temp, id, a.source.inner) }
-                catch (e: ZipException) { throw IllegalStateException("Invalid module ZIP: ${e.message}", e) }
-                catch (e: IllegalArgumentException) { throw IllegalStateException("Artifact verification failed: ${e.message}", e) }
-                catch (e: IllegalStateException) { throw IllegalStateException("Artifact verification failed: ${e.message}", e) }
-                catch (e: java.io.EOFException) { throw IllegalStateException("Truncated module ZIP", e) }
+            val selected = try {
+                ActionsArchive.selectVerified(outer, temp, id, a.source.inner)
+            } catch (e: ZipException) {
+                throw IllegalStateException("Invalid module ZIP: ${e.message}", e)
+            } catch (e: IllegalArgumentException) {
+                throw IllegalStateException("Artifact verification failed: ${e.message}", e)
+            } catch (e: IllegalStateException) {
+                throw IllegalStateException("Artifact verification failed: ${e.message}", e)
+            } catch (e: java.io.EOFException) {
+                throw IllegalStateException("Truncated module ZIP", e)
+            }
             val props = selected.properties
             val prepared = requireVersion(module, ActionsUpdates.Prepared(Uri.fromFile(selected.file), props.version, props.code, origin))
             session.ensureCurrent()
@@ -161,17 +186,24 @@ internal class ActionsArtifactStore(private val app: Application, private val ap
             moveReplacing(selected.file, file)
             moveReplacing(metaTemp, metadata(file))
             prepared.copy(uri = Uri.fromFile(file))
-        } finally { temp.deleteRecursively() }
+        } finally {
+            temp.deleteRecursively()
+        }
     }
 
     private fun requireVersion(module: InstalledModule, prepared: ActionsUpdates.Prepared): ActionsUpdates.Prepared {
-        if (prepared.code < module.versionCode) throw IllegalStateException(
-            "CI build has lower versionCode (${prepared.code} < ${module.versionCode}); not installed")
+        if (prepared.code < module.versionCode) {
+            throw IllegalStateException("CI build has lower versionCode (${prepared.code} < ${module.versionCode}); not installed")
+        }
         return prepared
     }
 
-    private fun localFile(uri: Uri): File? = if (uri.scheme == "file") uri.path?.let { File(it).canonicalFile }
-        ?.takeIf { it.parentFile == work.canonicalFile && it.extension == "zip" } else null
+    private fun localFile(uri: Uri): File? = if (uri.scheme == "file") {
+        uri.path?.let { File(it).canonicalFile }
+            ?.takeIf { it.parentFile == work.canonicalFile && it.extension == "zip" }
+    } else {
+        null
+    }
 
     private fun requiredMetadata(file: File): JSONObject = readMetadata(file)
         ?: error("Prepared CI update is missing or damaged; refresh and download it again")
@@ -193,7 +225,10 @@ internal class ActionsArtifactStore(private val app: Application, private val ap
 
     fun recordFlash(uri: Uri, moduleId: String?) {
         val file = localFile(uri)
-        if (file == null) { if (moduleId != null) saveBaseline(moduleId, null); return }
+        if (file == null) {
+            if (moduleId != null) saveBaseline(moduleId, null)
+            return
+        }
         val meta = requiredMetadata(file)
         saveBaseline(meta.getString("id"), meta.toString())
     }

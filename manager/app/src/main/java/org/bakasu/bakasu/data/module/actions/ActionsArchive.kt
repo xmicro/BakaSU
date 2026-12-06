@@ -1,15 +1,15 @@
 package org.bakasu.bakasu.data.module.actions
 
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
-import java.util.zip.ZipFile
-import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
 import java.util.zip.CRC32
+import java.util.zip.ZipEntry
 import java.util.zip.ZipException
-import java.io.ByteArrayOutputStream
+import java.util.zip.ZipFile
+import java.util.zip.ZipInputStream
 
 internal const val MAX_ARCHIVE = 256L * 1024 * 1024
 internal const val MAX_EXPANDED = 1024L * 1024 * 1024
@@ -25,16 +25,22 @@ internal fun glob(pattern: String, value: String): Boolean {
         val cp = value.codePointAt(v)
         val token = if (p < pattern.length) pattern.codePointAt(p) else -1
         when {
-            token == '*'.code -> { star = p++; consumed = v }
+            token == '*'.code -> {
+                star = p++
+                consumed = v
+            }
+
             token == '?'.code && wildcardChar(cp) || token >= 0 && token != '?'.code && token == cp -> {
                 p += Character.charCount(token)
                 v += Character.charCount(cp)
             }
+
             star >= 0 && consumed < value.length && wildcardChar(value.codePointAt(consumed)) -> {
                 p = star + 1
                 consumed += Character.charCount(value.codePointAt(consumed))
                 v = consumed
             }
+
             else -> return false
         }
     }
@@ -52,7 +58,11 @@ internal fun sha256(file: File): String {
     val md = MessageDigest.getInstance("SHA-256")
     file.inputStream().use { input ->
         val buffer = ByteArray(65536)
-        while (true) { val n = input.read(buffer); if (n < 0) break; md.update(buffer, 0, n) }
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            md.update(buffer, 0, n)
+        }
     }
     return md.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
 }
@@ -77,10 +87,12 @@ internal object ActionsArchive {
         while (entries.hasMoreElements()) {
             val entry = entries.nextElement()
             val name = entry.name
-            require(seen.size < 20000 && name.length <= 4096 && name.isNotEmpty() &&
-                !name.startsWith('/') && !name.contains('\\') && !name.contains(':') &&
-                !name.contains('\u0000') && name.split('/').none { it == ".." || it == "." } &&
-                seen.put(name, entry) == null) { "Unsafe or duplicate ZIP entry" }
+            require(
+                seen.size < 20000 && name.length <= 4096 && name.isNotEmpty() &&
+                    !name.startsWith('/') && !name.contains('\\') && !name.contains(':') &&
+                    !name.contains('\u0000') && name.split('/').none { it == ".." || it == "." } &&
+                    seen.put(name, entry) == null,
+            ) { "Unsafe or duplicate ZIP entry" }
             require(entry.size in 0..MAX_EXPANDED && size <= MAX_EXPANDED - entry.size) { "ZIP expansion limit exceeded" }
             size += entry.size
         }
@@ -146,10 +158,15 @@ internal object ActionsArchive {
                     total += n
                     require(count <= entry.size && total <= MAX_EXPANDED) { "ZIP expansion limit exceeded" }
                     crc.update(buffer, 0, n)
-                    if (raw != null) { require(count <= 65536); raw.write(buffer, 0, n) }
+                    if (raw != null) {
+                        require(count <= 65536)
+                        raw.write(buffer, 0, n)
+                    }
                 }
-                require(count == entry.size && crc.value == entry.crc && local.size == entry.size &&
-                    local.crc == entry.crc && local.compressedSize == entry.compressedSize) { "ZIP local/central size or CRC mismatch" }
+                require(
+                    count == entry.size && crc.value == entry.crc && local.size == entry.size &&
+                        local.crc == entry.crc && local.compressedSize == entry.compressedSize,
+                ) { "ZIP local/central size or CRC mismatch" }
                 if (raw != null) require(parseProperties(raw) == expected) { "ZIP local/central module properties differ" }
                 zip.closeEntry()
             }

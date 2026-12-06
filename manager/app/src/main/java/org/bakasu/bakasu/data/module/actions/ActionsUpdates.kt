@@ -52,8 +52,13 @@ class ActionsUpdates(app: Application, httpClient: OkHttpClient) {
         val a = ActionsUpdateFinder(api.session()).newest(module, s, installed(module.id)) ?: return@withContext null
         check(source(module.id) == s) { "Update source changed; refresh" }
         // All checks are metadata-only, including the first. Real module version is read on Update.
-        ModuleUpdateMetadata(zipUrl = "", version = "CI-${a.run}.${a.attempt}", changelog = "",
-            versionCode = module.versionCode, actionsArtifact = a)
+        ModuleUpdateMetadata(
+            zipUrl = "",
+            version = "CI-${a.run}.${a.attempt}",
+            changelog = "",
+            versionCode = module.versionCode,
+            actionsArtifact = a,
+        )
     }
 
     data class RecentRun(val id: Long, val number: Long, val attempt: Int, val title: String)

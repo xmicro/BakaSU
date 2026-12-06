@@ -61,11 +61,14 @@ import androidx.compose.material.icons.twotone.MoreVert
 import androidx.compose.material.icons.twotone.PlayArrow
 import androidx.compose.material.icons.twotone.Refresh
 import androidx.compose.material.icons.twotone.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CheckableDropdownMenuItem
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuGroup
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -85,6 +88,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
@@ -129,12 +133,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bakasu.bakasu.R
 import org.bakasu.bakasu.data.module.actions.ActionsUpdates
-import org.bakasu.bakasu.domain.model.ActionsSource
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.TextButton
 import org.bakasu.bakasu.data.settings.SettingsPlatformRepository
+import org.bakasu.bakasu.domain.model.ActionsSource
 import org.bakasu.bakasu.domain.model.DocumentFormat
 import org.bakasu.bakasu.domain.model.DocumentPolicy
 import org.bakasu.bakasu.domain.model.InstalledModule
@@ -147,8 +147,8 @@ import org.bakasu.bakasu.domain.usecase.IsModuleUriAccessibleUseCase
 import org.bakasu.bakasu.domain.usecase.ObserveDownloadUseCase
 import org.bakasu.bakasu.domain.usecase.PeekOneshotScriptUseCase
 import org.bakasu.bakasu.domain.usecase.TakeModuleUriPermissionUseCase
-import org.bakasu.bakasu.ui.component.ActionsSourceDialog
 import org.bakasu.bakasu.ui.component.ActionsBuildDialog
+import org.bakasu.bakasu.ui.component.ActionsSourceDialog
 import org.bakasu.bakasu.ui.component.ConfirmResult
 import org.bakasu.bakasu.ui.component.InstallConfirmationDialog
 import org.bakasu.bakasu.ui.component.SearchAppBar
@@ -885,9 +885,13 @@ private fun ModuleList(
                 append("${md(module.version)} (${module.versionCode}) → ${md(prepared.version)} (${prepared.code})\n\n")
                 if (prepared.code == module.versionCode) append(context.getString(R.string.actions_same_code)).append("\n\n")
                 append(context.getString(R.string.actions_origin, md(prepared.origin))).append("\n\n")
-                if (artifact.digest.isNotBlank()) append(context.getString(R.string.actions_digest_verified))
-                else if (prepared.origin == "nightly.link") append("**").append(context.getString(R.string.actions_digest_third_party)).append("**")
-                else append(context.getString(R.string.actions_digest_missing))
+                if (artifact.digest.isNotBlank()) {
+                    append(context.getString(R.string.actions_digest_verified))
+                } else if (prepared.origin == "nightly.link") {
+                    append("**").append(context.getString(R.string.actions_digest_third_party)).append("**")
+                } else {
+                    append(context.getString(R.string.actions_digest_missing))
+                }
             }
             if (confirmDialog.awaitConfirm(changelogText, content = content, markdown = true, confirm = updateText) != ConfirmResult.Confirmed) return
             val confirmedSource = viewModel.actionsSource(module.id)
@@ -895,7 +899,8 @@ private fun ModuleList(
             if (current == null || current.remove || current.update || current.versionCode != module.versionCode ||
                 current.version != module.version || current.dirId != module.dirId ||
                 (manualSelection == null && current.moduleUpdate != module.moduleUpdate) ||
-                confirmedSource.getOrNull() != artifact.source) {
+                confirmedSource.getOrNull() != artifact.source
+            ) {
                 showToast(context.getString(if (confirmedSource.isFailure) R.string.actions_source_read_error else R.string.actions_state_changed))
                 return
             }
@@ -1031,8 +1036,13 @@ private fun ModuleList(
         scope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    onModuleUpdate(module, module.moduleUpdate?.changelog.orEmpty(),
-                        module.moduleUpdate?.zipUrl.orEmpty(), "${module.name}-${module.moduleUpdate?.version.orEmpty()}.zip", selection)
+                    onModuleUpdate(
+                        module,
+                        module.moduleUpdate?.changelog.orEmpty(),
+                        module.moduleUpdate?.zipUrl.orEmpty(),
+                        "${module.name}-${module.moduleUpdate?.version.orEmpty()}.zip",
+                        selection,
+                    )
                 }
             } finally {
                 if (actions) actionsBusy = false
@@ -1047,12 +1057,20 @@ private fun ModuleList(
         })
     }
     actionsFailure?.takeUnless { actionsBusy }?.let { (module, message) ->
-        AlertDialog(onDismissRequest = { actionsFailure = null },
-            title = { Text(stringResource(R.string.actions_update_failed)) }, text = { Text(message) },
-            confirmButton = { TextButton(onClick = { actionsFailure = null; openBuildSelector(module) }) {
-                Text(stringResource(R.string.actions_select_build))
-            } },
-            dismissButton = { TextButton(onClick = { actionsFailure = null }) { Text(stringResource(R.string.actions_cancel)) } })
+        AlertDialog(
+            onDismissRequest = { actionsFailure = null },
+            title = { Text(stringResource(R.string.actions_update_failed)) },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(onClick = {
+                    actionsFailure = null
+                    openBuildSelector(module)
+                }) {
+                    Text(stringResource(R.string.actions_select_build))
+                }
+            },
+            dismissButton = { TextButton(onClick = { actionsFailure = null }) { Text(stringResource(R.string.actions_cancel)) } },
+        )
     }
 
     PullToRefreshBox(
@@ -1130,7 +1148,9 @@ private fun ModuleList(
                     updateAvailable = (!actionsBusy && module.moduleUpdate?.actionsArtifact != null) || !module.moduleUpdate?.zipUrl.isNullOrEmpty(),
                     onSelectBuild = if (!actionsBusy && !module.remove && !module.update) {
                         { openBuildSelector(module) }
-                    } else null,
+                    } else {
+                        null
+                    },
                     onUninstallClicked = {
                         scope.launch {
                             withContext(Dispatchers.IO) {
@@ -1591,19 +1611,27 @@ fun ModuleItem(
                     if (showActionsMenu) menuSource = viewModel.actionsSource(module.id)
                 }
                 Box {
-                    IconButton(onClick = { menuSource = null; showActionsMenu = true }) {
+                    IconButton(onClick = {
+                        menuSource = null
+                        showActionsMenu = true
+                    }) {
                         Icon(Icons.TwoTone.MoreVert, contentDescription = stringResource(R.string.actions_update_source))
                     }
                     DropdownMenu(expanded = showActionsMenu, onDismissRequest = { showActionsMenu = false }) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.actions_update_source)) }, onClick = {
-                            showActionsMenu = false; showUpdateSource = true
+                            showActionsMenu = false
+                            showUpdateSource = true
                         })
                         if (menuSource?.isFailure == true) {
-                            DropdownMenuItem(text = { Text(stringResource(R.string.actions_source_read_error)) },
-                                enabled = false, onClick = {})
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.actions_source_read_error)) },
+                                enabled = false,
+                                onClick = {},
+                            )
                         } else if (menuSource?.getOrNull()?.mode == "actions" && onSelectBuild != null) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.actions_select_build)) }, onClick = {
-                                showActionsMenu = false; onSelectBuild()
+                                showActionsMenu = false
+                                onSelectBuild()
                             })
                         }
                     }

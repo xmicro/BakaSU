@@ -8,9 +8,14 @@ val removedActionsEvents = setOf("pull_request", "pull_request_target", "release
 fun defaultActionsEvents() = setOf("push", "workflow_dispatch", "schedule")
 
 data class ActionsSource(
-    val mode: String = "default", val repo: String = "", val workflow: String = "",
-    val ref: String = "", val artifact: String = "", val inner: String = "",
-    val events: Set<String> = defaultActionsEvents(), val fallback: Boolean = true,
+    val mode: String = "default",
+    val repo: String = "",
+    val workflow: String = "",
+    val ref: String = "",
+    val artifact: String = "",
+    val inner: String = "",
+    val events: Set<String> = defaultActionsEvents(),
+    val fallback: Boolean = true,
 ) {
     fun json() = JSONObject().put("mode", mode).put("repo", repo).put("workflow", workflow)
         .put("ref", ref).put("artifact", artifact).put("inner", inner).put("events", JSONArray(events.sorted())).put("fallback", fallback)
@@ -24,16 +29,34 @@ data class ActionsSource(
         require(events.isNotEmpty() && events.none { it in removedActionsEvents } && events.all { it.matches(Regex("[a-z_]+")) }) { "Select at least one event" }
     }
     companion object {
-        fun read(j: JSONObject) = ActionsSource(j.optString("mode", "default"), j.optString("repo"), j.optString("workflow"), if (j.optBoolean("tag")) "" else j.optString("ref"), j.optString("artifact"), j.optString("inner"),
-            j.optJSONArray("events")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() - removedActionsEvents } ?: defaultActionsEvents(), j.optBoolean("fallback", true))
+        fun read(j: JSONObject) = ActionsSource(
+            j.optString("mode", "default"),
+            j.optString("repo"),
+            j.optString("workflow"),
+            if (j.optBoolean("tag")) "" else j.optString("ref"),
+            j.optString("artifact"),
+            j.optString("inner"),
+            j.optJSONArray("events")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() - removedActionsEvents } ?: defaultActionsEvents(),
+            j.optBoolean("fallback", true),
+        )
     }
 }
 
 data class ActionsArtifact(
-    val source: ActionsSource, val workflowId: Long, val runId: Long, val run: Long, val attempt: Int,
-    val id: Long, val name: String, val sha: String, val digest: String, val event: String, val publicRepo: Boolean,
+    val source: ActionsSource,
+    val workflowId: Long,
+    val runId: Long,
+    val run: Long,
+    val attempt: Int,
+    val id: Long,
+    val name: String,
+    val sha: String,
+    val digest: String,
+    val event: String,
+    val publicRepo: Boolean,
     val repositoryId: Long,
-    val createdAt: String, val title: String = "",
+    val createdAt: String,
+    val title: String = "",
 ) {
     fun json() = JSONObject().put("source", source.json()).put("workflowId", workflowId).put("runId", runId).put("run", run).put("attempt", attempt).put("id", id).put("name", name).put("sha", sha).put("digest", digest).put("event", event).put("public", publicRepo).put("repositoryId", repositoryId).put("createdAt", createdAt).put("title", title)
     companion object {

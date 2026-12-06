@@ -17,7 +17,11 @@ internal fun moveReplacing(from: File, to: File) {
 }
 
 internal data class ActionsResponse(
-    val value: String, val etag: String?, val time: Long, val status: Int, val next: Boolean,
+    val value: String,
+    val etag: String?,
+    val time: Long,
+    val status: Int,
+    val next: Boolean,
 )
 
 // Accessed only from the API's I/O state lock. Entries are disposable, not durable user data.
@@ -34,7 +38,9 @@ internal class ActionsApiCache(
                 val size = file.length()
                 index[file.name] = size
                 bytes += size
-            } else if (file.name.endsWith(".tmp")) file.delete()
+            } else if (file.name.endsWith(".tmp")) {
+                file.delete()
+            }
         }
         trim()
     }
@@ -102,12 +108,17 @@ internal class ActionsApiCache(
                     output.text(value.value)
                 }
                 val size = temp.length()
-                if (size > maxBytes) { remove(key); return }
+                if (size > maxBytes) {
+                    remove(key)
+                    return
+                }
                 moveReplacing(temp, file)
                 bytes += size - (index.put(file.name, size) ?: 0L)
                 file.setLastModified(System.currentTimeMillis())
                 trim()
-            } finally { temp.delete() }
+            } finally {
+                temp.delete()
+            }
         }
     }
 

@@ -82,13 +82,15 @@ class ModuleRepository(
                             }
                             if (source.mode == "disabled") return@async Result.success(module)
                             if (source.mode == "actions") {
-                                return@async Result.success(try {
-                                    module.copy(moduleUpdate = actionsUpdates.check(module))
-                                } catch (e: kotlinx.coroutines.CancellationException) {
-                                    throw e
-                                } catch (e: Exception) {
-                                    module.copy(actionsUpdateError = e.message ?: "GitHub Actions update check failed")
-                                })
+                                return@async Result.success(
+                                    try {
+                                        module.copy(moduleUpdate = actionsUpdates.check(module))
+                                    } catch (e: kotlinx.coroutines.CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        module.copy(actionsUpdateError = e.message ?: "GitHub Actions update check failed")
+                                    },
+                                )
                             }
                             val shouldCheck =
                                 module.id + module.versionCode !in previousVersionKeys ||
