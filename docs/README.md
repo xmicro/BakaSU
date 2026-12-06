@@ -1,4 +1,4 @@
-# BakaSU Actions (BakaSU with GitHub Actions support!) 
+# BakaSU Actions | BakaSU with GitHub Actions support!
 <img align='right' src='BakaSU_Full.svg' width='220px' alt="BakaSU Icon">
 
 Formerly known as: ReSukiSU
@@ -7,7 +7,7 @@ Formerly known as: ReSukiSU
 
 A [`tiann/KernelSU`](https://github.com/tiann/KernelSU)'s downstream, added some personal changes.
 
-Follows upstream BakaSU with the ability to update modules with GitHub Actions/CI builds! Supports individual module selection, GitHub API authentication w/ fallback to nightly.link, easy auto-search/populatation with available repo/workflow/artifact names!, wildcard support, intelligent and persistent caching (+ mindful request handling), and optional custom run selection (e. Uses multi-layer ZIP and artifact verification using `build.prop` checks, SHA checks, etc., and handles errors/fallback gracefully.
+Follows upstream BakaSU with the ability to update modules with GitHub Actions/CI builds! Supports individual module selection, GitHub API authentication w/ fallback to nightly.link, easy auto-search/populatation with available repo/workflow/artifact names!, wildcard support, intelligent and persistent caching (+ mindful request handling), and optional custom run selection (lists recent runs, or enter custom run ID/URL). Uses multi-layer ZIP and artifact verification using `build.prop` checks, SHA checks, etc., and handles errors/fallback gracefully.
 
 The goal of this project is to eventually be destroyed and merged with uostream. It will be submitted for PR ASAP. Just have to finish figuring what's worth keeping, but code optimization is mostly complete. 
 
