@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.bakasu.bakasu.data.module.actions.ActionsUpdates
 import org.bakasu.bakasu.data.network.NetworkRequestRepository
 import org.bakasu.bakasu.data.network.NetworkStatusRepository
 import org.bakasu.bakasu.data.shell.KsuCliRepository
@@ -26,6 +27,7 @@ class ModuleRepository(
     private val networkStatusRepository: NetworkStatusRepository,
     private val networkRequestRepository: NetworkRequestRepository,
     private val ksuCliRepository: KsuCliRepository,
+    private val actionsUpdates: ActionsUpdates,
 ) {
     private val refreshMutex = Mutex()
     private val mutableInstalledModules = MutableStateFlow(InstalledModulesState())
@@ -45,7 +47,8 @@ class ModuleRepository(
                 } else {
                     previous.mapTo(mutableSetOf()) { it.id + it.versionCode }
                 }
-                val modules = parseModules(ksuCliRepository.listModules())
+                val modules = parseModules(ksuCliRepository.listModules(requireSuccess = true))
+                actionsUpdates.clearMissingBaselines(modules.mapTo(mutableSetOf()) { it.id })
                 val requiresMount = coroutineScope {
                     modules.map { module ->
                         async(Dispatchers.IO) {
@@ -66,9 +69,25 @@ class ModuleRepository(
                 )
 
                 if (checkUpdates && networkStatusRepository.isAvailable()) {
+                    if (manual) actionsUpdates.refreshCache()
                     val withUpdates = coroutineScope {
                         modules.map { module ->
                             async(Dispatchers.IO) {
+                                val source = try {
+                                    actionsUpdates.source(module.id)
+                                } catch (e: Exception) {
+                                    return@async module.copy(actionsUpdateError = e.message ?: "Invalid Actions update source")
+                                }
+                                if (source.mode == "disabled") return@async module
+                                if (source.mode == "actions") {
+                                    return@async try {
+                                        module.copy(moduleUpdate = actionsUpdates.check(module))
+                                    } catch (e: kotlinx.coroutines.CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        module.copy(actionsUpdateError = e.message ?: "GitHub Actions update check failed")
+                                    }
+                                }
                                 val shouldCheck =
                                     module.id + module.versionCode !in previousVersionKeys ||
                                         module.updateJson.isEmpty() ||
