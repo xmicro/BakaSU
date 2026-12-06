@@ -163,12 +163,19 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
 
+      - name: Run manager unit tests
+        if: matrix.build_type == 'debug'
+        run: ./gradlew :app:testDebugUnitTest
+
       - name: Build APK
         run: |
           export BUILD_EXTRA_ARGS=""
           if [ "${{ github.event_name }}" == "pull_request" ]; then
             export KSU_PACKAGE_NAME="com.resukisu.resukisu.pr${{github.event.pull_request.number}}"
             export BUILD_EXTRA_ARGS="-PKSU_PACKAGE_NAME=$KSU_PACKAGE_NAME"
+          elif [ "${{ github.ref_name }}" == "actions-latest" ]; then
+            # Preserve the target manager package and version on this test branch.
+            export BUILD_EXTRA_ARGS="-PBAKASU_MANAGER_VERSION_CODE=35304"
           elif [ "${{ github.ref_type }}" != "tag" ] && [ "${{ github.ref_name }}" != "main" ]; then
             export KSU_PACKAGE_NAME="com.resukisu.resukisu.dev"
             export KSU_NAME="BakaSU-DEV"
@@ -282,6 +289,18 @@ jobs:
             echo "SIGN_KEY_ALIAS=pr-key" >> $GITHUB_ENV
             echo "SIGN_KEYSTORE_PASSWORD=$PR_KEYSTORE_PASSWORD" >> $GITHUB_ENV
             echo "SIGN_KEY_PASSWORD=$PR_KEY_PASSWORD" >> $GITHUB_ENV
+          elif [ "${{ github.ref_name }}" = "actions-latest" ] && [ -z "$PROD_KEYSTORE" ]; then
+            # Produce a normally signed test APK even when the fork has no signing secrets.
+            # Supply your own stable signing secrets for upgrade-compatible builds.
+            TEST_PASS=$(openssl rand -hex 32)
+            echo "::add-mask::$TEST_PASS"
+            keytool -genkeypair -alias actions-test -keyalg RSA -keysize 2048 -validity 365 \
+              -storetype JKS -keystore actions-test.jks -storepass "$TEST_PASS" -keypass "$TEST_PASS" \
+              -dname "CN=BakaSU Actions Test"
+            echo "SIGN_KEYSTORE_FILE=actions-test.jks" >> $GITHUB_ENV
+            echo "SIGN_KEY_ALIAS=actions-test" >> $GITHUB_ENV
+            echo "SIGN_KEYSTORE_PASSWORD=$TEST_PASS" >> $GITHUB_ENV
+            echo "SIGN_KEY_PASSWORD=$TEST_PASS" >> $GITHUB_ENV
           else
             test -n "$PROD_KEYSTORE"
             echo "$PROD_KEYSTORE" | base64 -d > key.jks
@@ -319,7 +338,7 @@ jobs:
 
   telegram-bot-api:
     name: Telegram Bot API
-    if: github.event_name != 'pull_request' && github.event_name != 'workflow_call'
+    if: github.event_name != 'pull_request' && github.event_name != 'workflow_call' && github.ref_name != 'actions-latest'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -356,7 +375,7 @@ jobs:
 
   upload-telegram:
     needs: [repack-manager, telegram-bot-api]
-    if: github.event_name != 'pull_request' && github.event_name != 'workflow_call'
+    if: github.event_name != 'pull_request' && github.event_name != 'workflow_call' && github.ref_name != 'actions-latest'
     runs-on: ubuntu-latest
 
     steps:
