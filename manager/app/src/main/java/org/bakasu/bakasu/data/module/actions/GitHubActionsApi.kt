@@ -59,8 +59,14 @@ internal suspend fun <T> OkHttpClient.executeCancellable(req: Request, read: (Re
             try {
                 val result = response.use(read)
                 if (continuation.isActive) continuation.resume(result)
-            } catch (e: Exception) {
-                if (continuation.isActive) continuation.resumeWithException(e)
+            } catch (e: Throwable) {
+                // Complete the continuation even if the reader throws an Error.
+                // Errors are propagated, not converted into ordinary download failures.
+                if (continuation.isActive) {
+                    continuation.resumeWithException(e)
+                } else if (e is Error) {
+                    throw e
+                }
             }
         }
     })
