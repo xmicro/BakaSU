@@ -66,13 +66,14 @@ internal class ActionsArtifactStore(
             }
             error("Too many redirects")
         }
-        var usedNightly = false
+        val attempt = ArtifactDownloadAttempt()
         suspend fun downloadOnce(): String {
-            usedNightly = false
+            attempt.usedNightly = false
+            attempt.githubFailure = null
             val fallback = a.publicRepo && a.source.fallback
             if (session.credential == null) {
                 check(fallback) { "Artifact download requires GitHub authentication or enabled public nightly.link fallback" }
-                usedNightly = true
+                attempt.usedNightly = true
                 fetch(nightly, false)
                 return "nightly.link"
             }
@@ -81,51 +82,27 @@ internal class ActionsArtifactStore(
                 return "GitHub"
             } catch (e: HttpError) {
                 if (!fallback || e.code !in setOf(401, 403, 404, 429)) throw e
+                attempt.githubFailure = e
             } catch (e: RateLimited) {
                 if (!fallback) throw e
+                attempt.githubFailure = e
             }
             destination.delete()
-            usedNightly = true
+            attempt.usedNightly = true
             fetch(nightly, false)
             return "nightly.link"
         }
-        fun unavailable(e: HttpError) = IllegalStateException("Selected artifact is missing or inaccessible; refresh or select another build", e)
-        val origin = try {
-            downloadOnce()
-        } catch (e: HttpError) {
-            if (e.code == 410) throw unavailable(e)
-            if (e.code != 404) throw e
-            // Revalidate the selected artifact once; never silently substitute a different artifact.
-            val matches = try {
-                ActionsUpdateFinder(session).artifactList(a.source, a.runId, a.attempt, force = true)
-            } catch (missing: HttpError) {
-                if (missing.code == 404 || missing.code == 410) throw unavailable(missing)
-                throw missing
-            }
-                .filter { activeArtifact(it) && glob(a.source.artifact, it.getString("name")) }
-            if (matches.size != 1 || matches.single().getLong("id") != a.id ||
-                matches.single().getString("name") != a.name || digest(matches.single()) != a.digest
-            ) {
-                throw unavailable(e)
-            }
-            destination.delete()
-            try {
-                downloadOnce()
-            } catch (again: HttpError) {
-                if (again.code == 404 || again.code == 410) {
-                    if (usedNightly && session.credential == null) {
-                        val msg = "Anonymous download via nightly.link is unavailable for this repository; add a GitHub token in Settings to download directly"
-                        throw IllegalStateException(msg, again)
-                    }
-                    if (usedNightly) {
-                        val msg = "Artifact exists on GitHub, but neither the configured GitHub token nor nightly.link could download it; check token permissions in Settings"
-                        throw IllegalStateException(msg, again)
-                    }
-                    throw unavailable(again)
-                }
-                throw again
-            }
-        }
+        val origin = attempt.run(
+            download = { downloadOnce() },
+            revalidate = {
+                // Revalidate once; never silently substitute a different artifact.
+                val matches = ActionsUpdateFinder(session).artifactList(a.source, a.runId, a.attempt, force = true)
+                    .filter { activeArtifact(it) && glob(a.source.artifact, it.getString("name")) }
+                matches.size == 1 && matches.single().getLong("id") == a.id &&
+                    matches.single().getString("name") == a.name && digest(matches.single()) == a.digest
+            },
+            beforeRetry = { destination.delete() },
+        )
         session.ensureCurrent()
         if (a.digest.isNotBlank() && (!a.digest.startsWith("sha256:") || !downloadedHash.equals(a.digest.substringAfter(':'), true))) {
             throw IllegalStateException("Artifact digest mismatch")
