@@ -1,4 +1,4 @@
-# BakaSU
+# BakaSU (with Actions support!) 
 <img align='right' src='BakaSU_Full.svg' width='220px' alt="BakaSU Icon">
 
 Formerly known as: ReSukiSU
@@ -6,6 +6,8 @@ Formerly known as: ReSukiSU
 **English** | [简体中文](./zh/README.md)
 
 A [`tiann/KernelSU`](https://github.com/tiann/KernelSU)'s downstream, added some personal changes.
+
+Follows upstream BakaSU with the ability to update modules with GitHub Actions/CI builds! Supports individual module selection, GitHub API authentication w/ fallback to nightly.link, easy auto-search/populatation with available repo/workflow/artifact names!, wildcard support, intelligent and persistent caching (+ mindful request handling), and optional custom run selection (e. Uses multi-layer ZIP and artifact verification using `build.prop` checks, SHA checks, etc., and handles errors/fallback gracefully.
 
 [![Latest release](https://img.shields.io/github/v/release/Baka-SU/BakaSU?label=Release&logo=github)](https://github.com/Baka-SU/BakaSU/releases/latest)
 [![Latest CI build (nightly.link)](https://img.shields.io/badge/nightly.link-Latest%20CI%20Build-800080)](https://nightly.link/Baka-SU/BakaSU/workflows/build-manager/main)
