@@ -9,6 +9,10 @@ A [`tiann/KernelSU`](https://github.com/tiann/KernelSU)'s downstream, added some
 
 Follows upstream BakaSU with the ability to update modules with GitHub Actions/CI builds! Supports individual module selection, GitHub API authentication w/ fallback to nightly.link, easy auto-search/populatation with available repo/workflow/artifact names!, wildcard support, intelligent and persistent caching (+ mindful request handling), and optional custom run selection (e. Uses multi-layer ZIP and artifact verification using `build.prop` checks, SHA checks, etc., and handles errors/fallback gracefully.
 
+The goal of this project is to eventually be destroyed and merged with uostream. It will be submitted for PR ASAP. Just have to finish figuring what's worth keeping, but code optimization is mostly complete. 
+
+Disclaimer: Made with the assistance of AI. Not a zero-shot/"AI slop" project. Design was human-directed and involved extensive iteration. Manually verified and tested. Cross-audited by different agents.
+
 [![Latest release](https://img.shields.io/github/v/release/Baka-SU/BakaSU?label=Release&logo=github)](https://github.com/Baka-SU/BakaSU/releases/latest)
 [![Latest CI build (nightly.link)](https://img.shields.io/badge/nightly.link-Latest%20CI%20Build-800080)](https://nightly.link/Baka-SU/BakaSU/workflows/build-manager/main)
 [![Channel](https://img.shields.io/badge/Follow-Telegram-blue.svg?logo=telegram)](https://t.me/BakaSU_Grp)
