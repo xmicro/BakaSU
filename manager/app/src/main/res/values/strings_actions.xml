@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
     <string name="actions_source_title">Module update source</string>
     <string name="actions_trust">Only select a repository and workflow you trust. Modules run with root privileges. This overrides the module\'s default update source.</string>
     <string name="actions_repo">Repository (owner/repo)</string>
