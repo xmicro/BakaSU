@@ -127,6 +127,7 @@ class ActionsFinderTest {
                 )
 
                 listOf("actions", "runs", "6000", "artifacts") -> ok(artifacts(52))
+
                 else -> error("Unexpected request $u")
             }
         }
