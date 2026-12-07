@@ -1,5 +1,5 @@
 # BakaSU Actions
-## BakaSU with GitHub Actions support!
+### BakaSU with GitHub Actions support!
 <img align='right' src='BakaSU_Full.svg' width='220px' alt="BakaSU Icon">
 
 Formerly known as: ReSukiSU
