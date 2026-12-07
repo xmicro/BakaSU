@@ -175,7 +175,10 @@ jobs:
             export BUILD_EXTRA_ARGS="-PKSU_PACKAGE_NAME=$KSU_PACKAGE_NAME"
           elif [ "${{ github.ref_name }}" == "actions-latest" ]; then
             # Preserve the target manager package and version on this test branch.
-            export BUILD_EXTRA_ARGS="-PBAKASU_MANAGER_VERSION_CODE=35304"
+            git fetch --quiet https://github.com/Baka-SU/BakaSU.git main
+            UPSTREAM_BASE=$(git merge-base HEAD FETCH_HEAD)
+            UPSTREAM_CODE=$((30700 + $(git rev-list --count "$UPSTREAM_BASE")))
+            export BUILD_EXTRA_ARGS="-PBAKASU_MANAGER_VERSION_CODE=$UPSTREAM_CODE"
           elif [ "${{ github.ref_type }}" != "tag" ] && [ "${{ github.ref_name }}" != "main" ]; then
             export KSU_PACKAGE_NAME="com.resukisu.resukisu.dev"
             export KSU_NAME="BakaSU-DEV"
