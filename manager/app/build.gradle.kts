@@ -206,9 +206,9 @@ aboutLibraries {
 }
 
 dependencies {
-    testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20240303")
-    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    testImplementation(libs.junit)
+    testImplementation(libs.json)
+    testImplementation(libs.okhttp.mockwebserver)
 
     lintChecks(project(":lint-rules"))
     baselineProfile(project(":baselineprofile"))
@@ -264,6 +264,7 @@ dependencies {
     implementation(libs.dev.rikka.rikkax.parcelablelist)
 
     implementation(libs.io.coil.kt.coil.compose)
+    implementation(libs.okhttp.core)
     implementation(libs.ucrop)
 
     implementation(libs.kotlinx.coroutines.core)

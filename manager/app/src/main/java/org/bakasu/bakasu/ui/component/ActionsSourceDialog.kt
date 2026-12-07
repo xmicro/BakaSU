@@ -43,7 +43,7 @@ import org.bakasu.bakasu.data.module.actions.ActionsUpdates
 import org.bakasu.bakasu.data.module.actions.DeviceCodePrompt
 import org.bakasu.bakasu.domain.model.ActionsSource
 import org.bakasu.bakasu.domain.model.actionsEvents
-import org.bakasu.bakasu.domain.model.removedActionsEvents
+import org.bakasu.bakasu.domain.model.unsupportedActionsEvents
 import org.koin.compose.koinInject
 
 @Composable
@@ -81,7 +81,7 @@ fun ActionsSourceDialog(moduleId: String, updateJson: String, onDismiss: () -> U
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
-    val knownEvents = actionsEvents.toSet() + removedActionsEvents
+    val knownEvents = actionsEvents.toSet() + unsupportedActionsEvents
     val repositoryDiscovery = discovery?.takeIf { it.first.repo.equals(source.repo, ignoreCase = true) }
     val artifactChoices = repositoryDiscovery?.takeIf {
         it.first.workflow == source.workflow && it.first.ref == source.ref && it.first.events == source.events

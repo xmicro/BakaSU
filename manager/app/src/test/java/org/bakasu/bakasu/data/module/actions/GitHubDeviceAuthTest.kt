@@ -66,7 +66,7 @@ class GitHubDeviceAuthTest {
             check(cred.expiresAtMs == 1_000_000L + 28_800_000L)
             check(cred.clientId == "Iv23liTestClientId")
             check(cred.isDeviceAuth)
-            check(delays == listOf(5_000L, 5_000L, 5_000L, 12_000L))
+            check(delays == listOf(5_000L, 5_000L, 10_000L, 12_000L))
         }
     }
 

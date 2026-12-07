@@ -23,6 +23,7 @@ data class DeviceCodePrompt(
     val verificationUri: String,
     val expiresInSeconds: Int,
     val intervalSeconds: Int,
+    val expiresAtNanos: Long? = null,
 ) {
     override fun toString(): String = "DeviceCodePrompt(verificationUri=$verificationUri, expiresInSeconds=$expiresInSeconds, intervalSeconds=$intervalSeconds)"
 }
@@ -125,18 +126,14 @@ internal class GitHubDeviceAuth(
         }
     }
 
-    private fun parseTokenResponse(
-        json: JSONObject,
-        clientId: String,
-        fallbackRefreshToken: String? = null,
-    ): GitHubCredential? {
+    private fun parseTokenResponse(json: JSONObject, clientId: String): GitHubCredential? {
         val access = json.optString("access_token").trim()
         if (access.isEmpty()) return null
         val tokenType = json.optString("token_type").trim()
         require(tokenType.isEmpty() || tokenType.equals("bearer", ignoreCase = true)) {
             "GitHub returned an unsupported token type"
         }
-        val refresh = json.optString("refresh_token").trim().takeIf { it.isNotEmpty() } ?: fallbackRefreshToken
+        val refresh = json.optString("refresh_token").trim().takeIf { it.isNotEmpty() }
         val expiresIn = json.optLong("expires_in", 0L).takeIf { it > 0L }
         val expiresAt = expiresIn?.let { nowMs() + it * 1000L }
         return GitHubCredential(
@@ -174,23 +171,29 @@ internal class GitHubDeviceAuth(
         ) {
             "GitHub returned an invalid verification URL"
         }
+        val expiresIn = json.optInt("expires_in", 900).coerceIn(60, 3600)
         return DeviceCodePrompt(
             deviceCode = deviceCode,
             userCode = userCode,
             verificationUri = parsedUri.toString(),
-            expiresInSeconds = json.optInt("expires_in", 900).coerceIn(60, 3600),
-            intervalSeconds = json.optInt("interval", 5).coerceIn(5, 60),
+            expiresInSeconds = expiresIn,
+            intervalSeconds = json.optInt("interval", 5).coerceAtLeast(5),
+            expiresAtNanos = nowNanos() + TimeUnit.SECONDS.toNanos(expiresIn.toLong()),
         )
     }
 
     suspend fun pollToken(clientId: String, prompt: DeviceCodePrompt): GitHubCredential {
         val id = clientId.trim()
         require(id.isNotEmpty()) { "GitHub sign-in is not configured in this build" }
-        val deadlineNanos = nowNanos() + TimeUnit.SECONDS.toNanos(prompt.expiresInSeconds.toLong())
+        val deadlineNanos = prompt.expiresAtNanos ?: (nowNanos() + TimeUnit.SECONDS.toNanos(prompt.expiresInSeconds.toLong()))
         var intervalSeconds = prompt.intervalSeconds.coerceAtLeast(5)
         var transientErrors = 0
-        while (nowNanos() < deadlineNanos) {
-            delayMs(intervalSeconds * 1000L)
+        while (true) {
+            val remainingMs = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - nowNanos())
+            if (remainingMs <= 0L) break
+            val waitMs = (intervalSeconds + transientErrors * 5L) * 1000L
+            delayMs(minOf(waitMs, remainingMs))
+            if (waitMs > remainingMs || nowNanos() >= deadlineNanos) break
             val body = FormBody.Builder()
                 .add("client_id", id)
                 .add("device_code", prompt.deviceCode)
@@ -237,7 +240,7 @@ internal class GitHubDeviceAuth(
             .add("refresh_token", refresh)
             .build()
         val json = postForm("login/oauth/access_token", body, "GitHub token refresh")
-        parseTokenResponse(json, id, fallbackRefreshToken = refresh)?.let { return it }
+        parseTokenResponse(json, id)?.let { return it }
         when (val err = json.optString("error")) {
             "bad_refresh_token", "invalid_grant", "expired_token", "incorrect_client_credentials" -> {
                 throw GitHubReauthRequired("GitHub sign-in expired; sign in again in Settings")

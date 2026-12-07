@@ -6,7 +6,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.bakasu.bakasu.domain.model.ActionsArtifact
 import org.bakasu.bakasu.domain.model.ActionsSource
 import org.bakasu.bakasu.domain.model.InstalledModule
-import org.bakasu.bakasu.domain.model.removedActionsEvents
+import org.bakasu.bakasu.domain.model.unsupportedActionsEvents
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -82,7 +82,7 @@ internal class ActionsUpdateFinder(private val api: ActionsMetadataApi) {
     }
     private fun locallyEligible(s: ActionsSource, run: JSONObject): Boolean {
         val event = run.optString("event")
-        if (event !in s.events || event in removedActionsEvents || run.optString("status") != "completed" || run.optString("conclusion") != "success") return false
+        if (event !in s.events || event in unsupportedActionsEvents || run.optString("status") != "completed" || run.optString("conclusion") != "success") return false
         val sha = run.optString("head_sha")
         val ref = run.optString("head_branch")
         if (!sha.matches(Regex("[0-9a-fA-F]{40}"))) return false

@@ -862,9 +862,7 @@ private fun ModuleList(
             }
             val outcome = loadingDialog.withLoading {
                 actionsPreparationResult {
-                    Log.d("ActionsUpdate", "Selecting build for ${module.id}")
                     val candidate = if (manualSelection != null) viewModel.selectActionsBuild(module, manualSelection) else checkNotNull(selected)
-                    Log.d("ActionsUpdate", "Preparing artifact ${candidate.id} for ${module.id}")
                     candidate to viewModel.prepareActions(module, candidate)
                 }
             }

@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 val actionsEvents = listOf("push", "workflow_dispatch", "schedule", "workflow_run", "repository_dispatch")
-val removedActionsEvents = setOf("pull_request", "pull_request_target", "release")
+val unsupportedActionsEvents = setOf("pull_request", "pull_request_target", "release")
 fun defaultActionsEvents() = setOf("push", "workflow_dispatch", "schedule")
 
 data class ActionsSource(
@@ -26,17 +26,17 @@ data class ActionsSource(
         require(repo.matches(Regex("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")) && repo.split('/').none { it == "." || it == ".." }) { "Use owner/repository" }
         require(workflow.matches(Regex("[A-Za-z0-9_.-]+")) && workflow !in setOf(".", "..")) { "Enter workflow filename or ID" }
         require(ref.isNotBlank() && ref.length <= 256 && artifact.isNotBlank() && artifact.length <= 256 && inner.length <= 256) { "Reference and artifact pattern are required" }
-        require(events.isNotEmpty() && events.none { it in removedActionsEvents } && events.all { it.matches(Regex("[a-z_]+")) }) { "Select at least one event" }
+        require(events.isNotEmpty() && events.none { it in unsupportedActionsEvents } && events.all { it.matches(Regex("[a-z_]+")) }) { "Select at least one event" }
     }
     companion object {
         fun read(j: JSONObject) = ActionsSource(
             j.optString("mode", "default"),
             j.optString("repo"),
             j.optString("workflow"),
-            if (j.optBoolean("tag")) "" else j.optString("ref"),
+            j.optString("ref"),
             j.optString("artifact"),
             j.optString("inner"),
-            j.optJSONArray("events")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() - removedActionsEvents } ?: defaultActionsEvents(),
+            j.optJSONArray("events")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: defaultActionsEvents(),
             j.optBoolean("fallback", true),
         )
     }
