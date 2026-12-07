@@ -9,9 +9,9 @@ A [`tiann/KernelSU`](https://github.com/tiann/KernelSU)'s downstream, added some
 
 Follows upstream BakaSU with the ability to update modules with GitHub Actions/CI builds! Supports individual module selection, GitHub API authentication w/ fallback to nightly.link, easy auto-search/populatation with available repo/workflow/artifact names!, wildcard support, intelligent and persistent caching (+ mindful request handling), and optional custom run selection (lists recent runs, or enter custom run ID/URL). Uses multi-layer ZIP and artifact verification using `build.prop` checks, SHA checks, etc., and handles errors/fallback gracefully.
 
-The goal of this project is to eventually be destroyed and merged with uostream. It will be submitted for PR ASAP. Just have to finish figuring what's worth keeping, but code optimization is mostly complete. 
+The goal of this project is to eventually be destroyed and merged with upstream. It will be submitted for PR ASAP. Just have to finish figuring what's worth keeping, but code optimization is mostly complete. 
 
-Installation: Before installing, go to BakaSU settings and set up a Dynamic Manager with size 724 and hash a3d00bc871b0684fb200159ed5ed1c75f8e1b6834da8646c4f06d820e7797b28. (Will apply to all CI as of 12/6.)
+Installation: Before installing, go to BakaSU settings and set up a Dynamic Manager with size 724 and hash a3d00bc871b0684fb200159ed5ed1c75f8e1b6834da8646c4f06d820e7797b28. (Will apply to all CI as of 12/6.) https://github.com/xmicro/BakaSU-Actions/actions/runs/47742133441 Check latest runs.
 
 Disclaimer: Made with the assistance of AI. Not a zero-shot/"AI slop" project. Design was human-directed and involved extensive iteration. Manually verified and tested. Cross-audited by different agents.
 
